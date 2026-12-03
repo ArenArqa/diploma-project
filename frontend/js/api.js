@@ -23,7 +23,7 @@ export async function api(path, options = {}) {
   return data;
 }
 export function esc(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-export function amd(value) { return `${new Intl.NumberFormat('en-US', {maximumFractionDigits: 0}).format(Number(value))} ֏`; }
+export function amd(value) { return `${new Intl.NumberFormat('en-US', {maximumFractionDigits: 0}).format(Number(value))} AMD`; }
 let toastTimer;
 export function notify(message, error = false) {
   const toast = document.querySelector('#toast'); toast.textContent = message; toast.classList.toggle('error', error); toast.hidden = false;

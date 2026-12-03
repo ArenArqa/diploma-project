@@ -6,10 +6,11 @@ from pydantic import Field
 
 from app.models.enums import BookingStatus
 from app.schemas.common import DecimalValue, Schema
+from app.schemas.payment import CheckoutCreate, PaymentRead
 from app.schemas.quote import RentalQuoteRead
 
 
-class BookingCreate(Schema):
+class BookingCreate(CheckoutCreate):
     quote_id: UUID
 
 
@@ -18,6 +19,7 @@ class BookingCancel(Schema):
 
 
 class BookingRead(Schema):
+    payment: PaymentRead | None = None
     id: UUID
     quote_id: UUID
     listing_id: UUID

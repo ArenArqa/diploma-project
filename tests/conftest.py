@@ -1,5 +1,6 @@
 import os
 import subprocess
+import sys
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -40,7 +41,9 @@ def migrated_database():
         pytest.fail("TEST_REDIS_URL must use dedicated Redis database /15")
     subprocess.run(
         [
-            str(__import__("pathlib").Path(__import__("sys").executable).with_name("alembic")),
+            sys.executable,
+            "-m",
+            "alembic",
             "upgrade",
             "head",
         ],
@@ -57,7 +60,7 @@ async def db(migrated_database):
     async with session_factory()() as session, session.begin():
         await session.execute(
             text(
-                "TRUNCATE bookings, rental_quotes, market_snapshots, listing_price_history, "
+                "TRUNCATE payments, bookings, rental_quotes, market_snapshots, listing_price_history, "
                 "listings, cars, valuation_baselines, car_models, brands, users CASCADE"
             )
         )

@@ -37,7 +37,9 @@ async def ensure_available(session, car_id, start, end):
 
 async def get_booking(session, booking_id):
     booking = await session.scalar(
-        select(Booking).where(Booking.id == booking_id).options(joinedload(Booking.quote))
+        select(Booking)
+        .where(Booking.id == booking_id)
+        .options(joinedload(Booking.quote), joinedload(Booking.payment))
     )
     if booking is None:
         raise DomainError(404, "booking_not_found", "Booking not found.")

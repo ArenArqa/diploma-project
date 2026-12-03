@@ -32,7 +32,7 @@ Physical cars are separate from commercial listings. A globally unique VIN preve
 
 Public registration creates users. Users sell owned cars; dealers/admins rent and sell. Admins manage other owners' inventory without bypassing the requirement that rental inventory belong to a dealer/admin. Publishing and listing updates lock the owner before the car, serializing publication with role changes. Reservation and cancellation operations lock the car. Dealer demotion requires no active rental listing and no unfinished confirmed rental.
 
-Listings transition active to archived and back subject to inventory rules; sale listings can become terminal sold. There are no hard-delete, ownership-transfer, payment, or sale-checkout endpoints. Price mutations and their history records commit together. Public responses hide VINs, emails, and password hashes.
+Listings transition active to archived and back subject to inventory rules; sale listings can become terminal sold. There are no hard-delete or ownership-transfer endpoints. Sale/rental checkout records local simulated card payments or pending cash orders; see the checkout extension below. Price mutations and their history records commit together. Public responses hide VINs, emails, and password hashes.
 
 JWT access tokens use a fixed HS256 algorithm, issuer/audience/expiry validation, and 30-minute lifetime. Passwords use Argon2. Tokens stay in browser memory and require login after refresh/expiration. Admin accounts are bootstrapped by CLI; the role endpoint only assigns user/dealer.
 
@@ -555,6 +555,72 @@ Bootstrap explicitly migrates and seeds before launching API/worker/Beat. Existi
 
 ## Exact-model local photo dataset
 
-The checked-in dataset has 36 unique real Commons photographs, three per supported model, stored as `<brand_slug>/<model_slug>_<n>.jpg`. `data/car_image_sources.json` records vetted source filenames, authors, and licenses. The explicit `scripts.fetch_car_images` command downloads standard cached image sizes, validates JPEG decoding/resolution/size/uniqueness, and creates the local checksum/credit manifest. Runtime and seed commands make no requests to external image providers.
+The checked-in dataset has 180 real Commons photographs in 144 manually reviewed vehicle sets. Paths are `<brand>/<model>/set_<nn>/<view>.jpg`. The manifest records explicit same-vehicle membership, color/body, review evidence, attribution and checksums. Each set has 1–4 views; unverified extra angles are omitted. The downloader restores only reviewed sources, validates decoding/size/resolution/checksums, and retains local credits. Runtime and seeding make no external image requests.
 
-`scripts.update_car_images` assigns only missing/project-managed images, joining cars through model and brand and rotating within each model in newest-listing order. It refuses mismatched fallbacks and preserves uploaded UUID URLs. Seeding invokes this same assignment. Bundled files are installed into existing Docker volumes before the transaction. A local credit gallery links each derivative to its photographer, original source, and CC BY-SA 4.0 license. New custom uploads continue to use the unchanged authenticated multipart endpoint.
+The non-destructive image repair joins brand/model and assigns exclusive set identities, aligning color/body and cover. It rejects exhausted inventories rather than reusing sets or padding galleries. Custom uploads and financial records are preserved. Bundled files are installed into existing Docker volumes. Unreferenced checksum-matching legacy stock files are retired only after assignment commits; receipt image references are preserved.
+
+## Checkout and payment extension (migration 0006)
+
+`cars.status VARCHAR(12) NOT NULL DEFAULT 'available'` has a CHECK restricting it to `available` / `sold`. Migration backfills sold cars from existing sold listings. Sale checkout and manual sold-listing transitions both set this status. Publication/reactivation refuses sold cars and public search checks car and listing status.
+
+### `payments`
+
+| Column | Type | Nullable / constraint |
+|---|---|---|
+| `id` | UUID | PK, application generated |
+| `user_id`, `seller_id` | UUID | Required FKs to users; buyer and seller must differ |
+| `car_id`, `listing_id` | UUID | Required restrictive FKs to cars/listings |
+| `rental_booking_id` | UUID | Nullable; unique; composite FK with car/user to bookings(id, car_id, renter_id) |
+| `transaction_type` | VARCHAR(10) | Required; purchase / rental |
+| `payment_method` | VARCHAR(4) | Required; cash / card |
+| `amount_amd` | NUMERIC(14,0) | Required; CHECK > 0; server listing or quote total |
+| `card_last4`, `card_brand` | VARCHAR(4), VARCHAR(20) | Null for cash; required for card; four ASCII digits and supported brand |
+| `status` | VARCHAR(20) | Card: paid/refunded; cash: pending_cash/cancelled |
+| `reference_code` | VARCHAR(40) | Required, unique; AM-year-random identifier |
+| `pickup_city`, `phone` | VARCHAR(100), VARCHAR(40) | Optional contact metadata |
+| `car_snapshot` | JSONB | Required immutable receipt snapshot: id, brand, model, year, VIN, image URL |
+| `start_date`, `end_date` | DATE | Both required and ordered for rentals; both null for purchases |
+| `created_at` | TIMESTAMPTZ | Required, default now() |
+
+CHECK groups require an existing booking for rentals and a null booking for purchases. A new unique constraint on `bookings(id, car_id, renter_id)` supports the composite FK so a payment cannot point to a different renter's/car's booking. Existing seeded reservations may lack a payment; all new API bookings create one in the same transaction.
+
+```sql
+CREATE UNIQUE INDEX uq_payment_purchase_car ON payments(car_id)
+WHERE transaction_type = 'purchase';
+CREATE INDEX ix_payments_user_created ON payments(user_id, created_at DESC, id);
+CREATE INDEX ix_payments_seller_created ON payments(seller_id, created_at DESC, id);
+```
+
+```mermaid
+erDiagram
+    USERS ||--o{ PAYMENTS : buys_or_rents
+    USERS ||--o{ PAYMENTS : sells_or_leases
+    CARS ||--o{ PAYMENTS : receipt_snapshot
+    LISTINGS ||--o{ PAYMENTS : agreed_order
+    BOOKINGS o|--o| PAYMENTS : rental_checkout
+    CARS ||--o{ LISTINGS : marketed_as
+    CARS ||--o{ BOOKINGS : reserved_for
+```
+
+Purchases acquire owner then car locks in the same order as inventory mutations, then lock the active sale listing. The write transaction checks sale availability, seller activity, self-purchase, unfinished rentals, and optional expected listing/price. It writes a receipt and marks both inventory records sold before commit; the search cache generation changes afterward. A unique partial index prevents duplicate purchase payments even if writers bypass the API. Same-buyer retries return the original payment. A competing buyer gets 409.
+
+Rental checkout extends the existing quote acceptance transaction, including its car lock, idempotency by quote ID, expiry/date checks, and exclusion-protected availability. A decline after booking flush rolls back the booking and payment together. Cancellation takes the car lock then updates both booking and payment in one transaction. Card refunds are simulated; cash cancellation records no collected payment.
+
+The gateway validates PAN format, Luhn, supported simulator prefixes, current MM/YY expiry, a nonblank holder name, and three-digit CVV. `4000000000000002` produces a deterministic mock decline. Sensitive input fields use Pydantic SecretStr and checkout serialization excludes the entire card-details object. Validation responses omit inputs. The database/receipts retain only brand and last four digits. There are no payment credentials, external gateway calls, or real charges. A production payment integration would replace this simulator with provider-hosted/tokenized collection and provider transaction reconciliation.
+
+Authenticated routes: GET `/cars/{car_id}/checkout`; POST `/cars/{car_id}/purchase`; extended POST `/bookings`; GET `/payments/my`, `/payments/received`, `/payments/{payment_id}` (all under `/api/v1`). Receipt access is restricted to buyer/seller/admin. Received orders filter by stored seller ID unless the actor is admin. Both histories use offset pagination. OpenAPI contains complete request/response contracts.
+
+The UI provides card/cash selection, input formatting and validation, an in-flight submission lock, error/retry messages, a receipt modal with print/PDF and offline HTML download, paginated customer history, and a dealer/admin ledger. Every receipt identifies the simulation and preserves agreed vehicle/price details independently of subsequent inventory edits.
+
+
+## Exclusive multi-photo galleries (migration 0007)
+
+`cars.images JSONB NOT NULL DEFAULT '[]'` stores up to 12 ordered URL strings. CHECK constraints enforce array/string types and require a nonempty gallery's first URL to equal `image_url`. Migration backfills existing covers as one-element arrays. API serializers also provide a cover fallback for legacy records. Clients cannot set arbitrary file URLs through JSON car creation/patch; the authenticated upload service manages files.
+
+`POST /api/v1/cars/{car_id}/images` accepts repeated multipart `files` and an optional boolean `replace`. All files are validated before publication; the service holds the car row lock and changes both gallery/cover in one transaction, removing newly written files if anything fails. The legacy single-image route replaces a seller gallery cover. Uploading to a reviewed stock listing always replaces its entire stock gallery and clears its set identity, preventing mixed stock/upload views. Old files are retained so immutable payment receipt snapshots remain valid.
+
+Migration **0008_verified_vehicle_sets** adds nullable unique `cars.photo_set_id VARCHAR(120)` and checked nullable `body_type VARCHAR(20)`. A database unique constraint prevents sharing a reviewed vehicle set across cars. Explicit manifest validation prevents mixing model, color or body membership and rejects duplicate source filenames/hashes. The repair and seed assign whole reviewed sets, never chunks of a model-wide pool. A verified listing's color cannot be patched independently of its photos. There are 114 single-view sets, 25 pairs, four triples and one four-view set; this deliberately favors verified identity over gallery size. Synthetic VIN/year/pricing metadata remains illustrative.
+
+The new seed produces 120 sale and 24 rental listings. Its explicit `--reset --confirm-reset` option truncates application tables in the seed transaction and recreates demo data; failures roll database changes back. Normal seeding preserves accounts/orders/uploads and refuses the old 288-car layout. Take database/upload backups and stop API/worker/Beat before resetting. Rebuild/apply migrations first, reseed, clear the project's Redis databases, then restart services.
+
+UI galleries provide cover counts, large main images, thumbnails, arrows, and keyboard navigation. Create-listing uploads have a multi-file preview; owners/admins can replace photos in listing details. All gallery assets are local, including their public attribution/credit records.

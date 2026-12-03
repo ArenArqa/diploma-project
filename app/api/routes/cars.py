@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, Form, Query, UploadFile
 from sqlalchemy import select
 
 from app.api.dependencies import Actor, Session
@@ -9,7 +9,7 @@ from app.models import Car
 from app.repositories.inventory import car_options, get_car, require_owner
 from app.schemas.car import CarCreate, CarPrivateRead, CarUpdate
 from app.schemas.common import OffsetQuery, Page
-from app.services.images import upload_car_image
+from app.services.images import upload_car_image, upload_car_images
 from app.services.inventory import car_read, create_car, offset_page, update_car
 
 router = APIRouter(tags=["Cars"])
@@ -22,6 +22,21 @@ router = APIRouter(tags=["Cars"])
 )
 async def set_car_image(car_id: UUID, actor: Actor, session: Session, file: Annotated[UploadFile, File()]):
     return await upload_car_image(session, actor, car_id, file)
+
+
+@router.post(
+    "/cars/{car_id}/images",
+    response_model=CarPrivateRead,
+    responses={413: {"description": "A file exceeds 5 MB"}, 415: {"description": "Unsupported image type"}},
+)
+async def add_car_images(
+    car_id: UUID,
+    actor: Actor,
+    session: Session,
+    files: Annotated[list[UploadFile], File()],
+    replace: Annotated[bool, Form()] = False,
+):
+    return await upload_car_images(session, actor, car_id, files, replace=replace)
 
 
 @router.post("/cars", response_model=CarPrivateRead, status_code=201)

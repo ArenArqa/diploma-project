@@ -30,7 +30,7 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
     description="AMD marketplace with explainable synthetic valuation and overlap-safe rentals.",
-    responses={status: {"model": ErrorResponse} for status in (401, 403, 404, 409, 422)},
+    responses={status: {"model": ErrorResponse} for status in (401, 402, 403, 404, 409, 422)},
 )
 install_handlers(app)
 app.include_router(router)

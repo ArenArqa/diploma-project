@@ -1,12 +1,10 @@
-"""Install and verify the exact-model photo dataset in a persistent uploads volume."""
+"""Install reviewed vehicle sets into the persistent uploads volume without deleting uploads."""
 
 import json
 import shutil
-from pathlib import Path
 
-from scripts.fetch_car_images import local_name, source_records, validate_photo
+from scripts.fetch_car_images import ROOT, local_name, source_records, validate_photo
 
-ROOT = Path(__file__).resolve().parents[1]
 UPLOADS = ROOT / "frontend/uploads/cars"
 
 
@@ -21,15 +19,19 @@ def install_photos():
         shutil.copyfile(source / "credits.json", UPLOADS / "credits.json")
     credits = json.loads((UPLOADS / "credits.json").read_text())
     hashes = set()
-    for row, number, _ in source_records():
+    for row, number, photo in source_records():
         name = local_name(row, number)
         digest = validate_photo(UPLOADS / name)
-        if digest != credits[name]["sha256"] or digest in hashes:
-            raise ValueError(f"Photo dataset integrity failed: {name}")
+        if (
+            digest != photo["sha256"]
+            or digest != credits[name]["sha256"]
+            or digest in hashes
+            or credits[name]["vehicle_set_id"] != row["set_id"]
+        ):
+            raise ValueError(f"Vehicle photo integrity failed: {name}")
         hashes.add(digest)
-    if len(hashes) < 36:
-        raise ValueError("At least 36 unique exact-model car photos required")
+    return len(hashes)
 
 
 if __name__ == "__main__":
-    install_photos()
+    print(f"Installed and verified {install_photos()} reviewed vehicle photographs.")

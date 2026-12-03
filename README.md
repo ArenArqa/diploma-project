@@ -36,7 +36,7 @@ docker compose exec api python -m scripts.create_admin your-email@example.com --
 make down
 ```
 
-`make down` (or `docker compose down`) stops all five services and retains database and uploaded-image volumes. Compose uses the fixed project name `diploma-project`, so these commands keep targeting the same containers and data after the checkout directory is renamed. Seeding is explicit and additive: it never resets existing accounts or prices. It creates 6 brands, 12 models, 240 sale listings, 48 rental listings, example price histories, and past/upcoming bookings. Baselines and listings are **synthetic**.
+`make down` (or `docker compose down`) stops all five services and retains database and uploaded-image volumes. Compose uses the fixed project name `diploma-project`, so these commands keep targeting the same containers and data after the checkout directory is renamed. Seeding is explicit and additive: it never resets existing accounts or prices. It creates 6 brands, 12 models, 120 sale listings, 24 rental listings, example price histories, and past/upcoming bookings. Baselines and listings are **synthetic**.
 
 ## Windows: one-command launch
 
@@ -119,35 +119,108 @@ The second command creates fresh volumes, applies migrations, restores bundled d
 
 Docker's command references: [system cleanup](https://docs.docker.com/reference/cli/docker/system/prune/), [builder cleanup](https://docs.docker.com/reference/cli/docker/builder/prune/), and [Compose volume removal](https://docs.docker.com/reference/cli/docker/compose/down/).
 
+## Checkout, payments, and receipts
+
+This diploma app has a **local simulated card gateway** and **cash on pickup** orders. Card approval and cancellation/refunds move no real money. Use test details only. A cash order reserves/sells the vehicle but remains `pending_cash`; the app does not claim that cash has been collected. Receipts identify the demonstration and are not fiscal documents.
+
+### Complete an order in the browser
+
+1. Sign in as a customer. For a sale listing owned by another account, open its detail view and choose **Buy This Car**. For rentals, choose dates, get the dynamic quote, then choose **Proceed to Checkout & Book**.
+2. Review the car photo, brand/model, year, VIN, total AMD amount, and rental dates when applicable. Choose **Pay by Card** or **Pay with Cash**, review the pickup city, and optionally enter a contact phone.
+3. Card mode formats/validates the card number, cardholder name, MM/YY expiry, and three-digit CVV. Cash mode explains settlement at key handover. Submit once; the button stays disabled while the order is being confirmed.
+4. The receipt shows an `AM-<year>-<identifier>` reference, immutable car/price details, payment method, and `PAID · DEMO` or `CASH ON PICKUP`. Use **Print / Save PDF** for the browser print dialog or **Download receipt** for a standalone HTML receipt that opens offline.
+5. **My Orders & Payments** provides paginated purchase/rental history and lets you reopen receipts. Dealer Insights includes a ledger of that dealer's received orders; admins see the platform ledger. Sellers with ordinary user accounts can access their received orders through the API.
+
+| Demonstration card | Number | Result |
+|---|---|---|
+| Visa | `4242 4242 4242 4242` | Simulated approval |
+| Mastercard | `5555 5555 5555 4444` | Simulated approval |
+| ArCa simulator | `9051 0000 0000 0009` | Simulated approval; `9051` is this demo's configured prefix, not a live issuer lookup |
+| Visa decline scenario | `4000 0000 0000 0002` | HTTP 402; no order/payment or sold state is committed |
+
+Use a current/future MM/YY expiry within 25 years, a name of at least two characters, and a three-digit CVV such as `123`. Card validation checks supported brand ranges and the Luhn checksum; it does not verify a real cardholder or bank balance. No external payment service is contacted. Full card numbers, CVV, expiry, and cardholder name are neither saved to the database nor returned in receipts; only brand/last four digits are stored. Validation error responses omit submitted input values.
+
+### Checkout API
+
+All endpoints below require a bearer token. Amounts and car details come from the server, not the client's submitted summary.
+
+| Method | Endpoint | Request / response |
+|---|---|---|
+| GET | `/api/v1/cars/{car_id}/checkout` | Active listing, authenticated checkout VIN, and `simulation: true`. |
+| POST | `/api/v1/cars/{car_id}/purchase` | `payment_method`, optional `card_details`, `pickup_city`, `phone`; returns a `PaymentRead` receipt (201 new order / 200 retry). Optional `expected_listing_id` and `expected_amount_amd` reject stale sale summaries with 409. |
+| POST | `/api/v1/bookings` | `quote_id` plus the same payment/contact fields; returns `BookingRead` including `payment` (201 new booking / 200 retry). |
+| GET | `/api/v1/payments/my?limit=20&offset=0` | Paginated receipts for the current buyer/renter. |
+| GET | `/api/v1/payments/received?limit=20&offset=0` | Paginated receipts for the seller; admins receive the whole ledger. |
+| GET | `/api/v1/payments/{payment_id}` | Receipt available only to its buyer, seller, or an admin. |
+
+For card payments, `card_details` is `{card_number, expiry, cvv, holder_name}`. Omit this object for cash. `payment_method` defaults to cash for compatibility with older quote-acceptance clients; the UI always submits an explicit selection. Submitted payment amounts are not accepted. Quotes retain their frozen price until expiry; checkout cannot alter dates or the quoted total. Old seeded reservations created before checkout have no invented payment records and retain `payment: null`.
+
+Sale checkout locks the owner/car/listing in a database transaction, writes one payment, and marks both car and listing sold. Sold cars disappear from public search and cannot be relisted. The owner remains the original seller for inventory/audit purposes; no ownership-transfer workflow is simulated. A partial unique index also prevents duplicate purchase payments for a physical car. Repeating a successful purchase by the same buyer returns the original receipt. A different buyer receives 409. Accepting the same rental quote returns its original booking and payment, even if the retry selects another method; it never charges again. Rental overlap protection remains enforced by PostgreSQL's GiST exclusion constraint.
+
+Cancelling a future rental atomically changes its reservation and payment: simulated card payments become `refunded`, cash obligations become `cancelled`. Reopened receipts/history display the cancellation. No cash collection, real refund settlement, tax invoicing, or sale cancellation is performed. Keep the payment simulation explicit during the defense.
+
+For an existing checkout, apply migration `0006_checkout_payments` before restarting the application:
+
+```sh
+docker compose build
+docker compose run --rm --no-deps api alembic upgrade head
+docker compose up -d --wait
+```
+
+`make bootstrap` and `.\start.cmd` already apply migrations. Focused tests: `uv run pytest tests/unit/test_payment_validation.py tests/integration/test_checkout_payments.py -q`, with the test database/Redis URLs documented below.
+
 ## Business rules
 
-### Car images and publishing
+### Exclusive car photo galleries and publishing
 
-Use **List a car** in the marketplace to create a sale listing (users) or sale/rental listing (dealers). Select an optional local image to preview it before publishing. The form saves the car, uploads its image, then publishes the listing; if an upload fails, retry continues with the saved car.
+The demo contains **144 listings: 120 for sale and 24 for rent**, across 6 brands and 12 models. Each model has ten sale cars and two rental cars. The audited dataset contains **180 real JPEGs in 144 exclusive vehicle sets**: 114 single-photo sets, 25 two-photo sets, four three-photo sets, and one four-photo set. Each set shows one vehicle with consistent brand, model, paint, and body style. A single verified view stays a single-photo gallery; unrelated photographs are never used as filler.
 
-`POST /api/v1/cars/{car_id}/image` accepts a multipart `file` from the owner or admin. JPG/JPEG, PNG, and WebP are supported, up to 5 MiB and 20 megapixels. The server validates extension, MIME type, and decoded contents, generates a UUID filename, and returns the updated car including `image_url`. Clients cannot set arbitrary image URLs through JSON requests.
+Files live under `frontend/uploads/cars/<brand>/<model>/set_<nn>/<view>.jpg` and are served locally at `/uploads/cars/...`. Every file exceeds 15 KiB, is at least 1200 pixels wide, and passes Pillow/checksum checks. The manifest `data/car_image_sources.json` records explicit set membership, color, body style, visual-review evidence, original Commons filename, author, and license. Multi-view reviews use plates, trim, wheels, location/background and source-shot sequences. These remain stock photographs for synthetic demo listings; the VIN, year and other generated specifications are illustrative.
 
-Images are served locally from `/uploads/cars/<brand_slug>/<model_slug>_<n>.jpg`. The repository includes **36 distinct real Wikimedia Commons photographs: three for every one of the twelve models**, with front/rear views and different colors/generations. Every JPEG exceeds 15 KiB, is at least 1200 pixels wide, and is decoded and checksum-validated before deployment. Photographs match the exact brand/model; model years and individual listing condition are illustrative.
+Car responses include ordered `images`, `image_url` (always `images[0]` for a populated gallery), `photo_set_id`, and `body_type`. Migration **0008_verified_vehicle_sets** adds a unique nullable set identity to prevent two listings owning the same stock set. The repair command aligns listing color/body with its reviewed set. Changing a stock listing's color requires replacing its gallery first. Cards show `1/N`; detail galleries provide thumbnails, arrows, keyboard navigation, and a note when only one verified view is available. The SVG remains a missing-image fallback.
 
-Source filenames, photographer credits, and CC BY-SA 4.0 license links are recorded in `data/car_image_sources.json` and the public `/uploads/cars/credits.json`. The [photo credit gallery](http://localhost:8000/static/image-credits.html) displays all local images and their attribution. Resized derivatives retain the original license. Viewing the marketplace and gallery uses local image files and does not contact Wikimedia.
+Use **List a car** or **Edit car photographs** to preview and upload photos of your vehicle. Uploading to a reviewed stock listing replaces the entire stock set and clears its reviewed-set identity, including via the legacy cover route. Seller-provided photos are labeled accordingly. This prevents new uploads from being mixed with unrelated stock angles.
 
-The explicit maintenance fetch command downloads the curated sources from Wikimedia's public image CDN. This avoids reliance on the metadata API, which can be rate-limited, and avoids automatic search results that may contain different models or interiors:
+| Upload endpoint | Behavior |
+|---|---|
+| `POST /api/v1/cars/{car_id}/images` | Multipart repeated `files`, 1–12 photos. Appends to seller galleries by default; `replace=true` replaces. Always replaces reviewed stock galleries. |
+| `POST /api/v1/cars/{car_id}/image` | Multipart `file`; replaces a seller gallery's cover, or replaces an entire reviewed stock set. |
+
+Uploads require owner/admin access, accept JPG/JPEG/PNG/WebP, and allow at most 5 MiB / 20 megapixels per file and 12 photos per car. Batches are atomic. Old uploaded files remain available to cached links and immutable payment receipts. Uploaded content remains under the seller's control.
+
+The [local credit gallery](http://localhost:8000/static/image-credits.html) retains per-file photographer/source/license attribution. The maintenance script only restores explicitly reviewed sources and validates cached files offline:
 
 ```sh
 uv run python -m scripts.fetch_car_images
 ```
 
-The command validates existing downloads and resumes missing ones, honors retry responses, and refuses incomplete or duplicate datasets. Source manifest changes automatically replace the affected cached images; `--refresh` forces all downloads again. Normal `make bootstrap` and seeding require **no image downloads**.
+There is no automatic search-to-gallery or filename/color-based grouping. To add views, visually establish that they show the same vehicle and record that evidence and matching metadata in the manifest. The registry rejects cross-model membership, inconsistent color/body annotations, missing reviews, duplicate sources, reused hashes and empty sets. Downloads honor rate limits and stop on persistent failures.
 
-Docker's `car_images` volume preserves images across rebuilds. Bundled brand/model directories and credits are copied into an existing volume during seeding or the explicit update command. Model photo assignments rotate in listing order, producing varied adjacent cards even when filtering to one model:
+To apply the audit to an existing 144-car database **without resetting accounts, orders, or reservations**, back up PostgreSQL/uploads and run:
 
 ```sh
-docker compose build api
-docker compose run --rm api python -m scripts.update_car_images
-docker compose up -d api
+docker compose build
+docker compose stop api celery_worker celery_beat
+docker compose run --rm --no-deps api alembic upgrade head
+docker compose run --rm --no-deps api python -m scripts.update_car_images
+docker compose up -d --wait
 ```
 
-Re-seeding also runs the same assignment logic. Generic demo renders and missing URLs are replaced with model-specific photos. Custom images uploaded through the owner/dealer endpoint retain their UUID URLs and are never overwritten by this process. Images can be uploaded as JPG/JPEG, PNG, or WebP. Existing user-uploaded files are retained for cached links, and the vector illustration remains a fallback for missing/broken images.
+The repair installs bundled nested files into Docker's persistent `car_images` volume, fixes managed galleries/colors/body types, preserves UUID uploads, and invalidates catalog caches. Re-running it is idempotent. Only checksum-matching legacy stock files with no car or payment-receipt reference are retired after commit. Local pre-audit photo archives and database backups are under ignored `backups/`. Normal bootstrap/seeding uses bundled files without image-provider requests.
+
+The old 288-car seed cannot fit into 144 exclusive galleries. Ordinary seeding detects that layout and stops rather than silently keeping excess listings or recycling photographs. After backing up the database and upload volume, explicitly reset/reseed:
+
+```sh
+docker compose build
+docker compose stop api celery_worker celery_beat
+docker compose run --rm --no-deps api alembic upgrade head
+docker compose run --rm --no-deps api python -m scripts.seed_demo --reset --confirm-reset
+docker compose exec redis redis-cli -n 0 FLUSHDB
+docker compose exec redis redis-cli -n 1 FLUSHDB
+docker compose up -d --wait
+```
+
+**Reset deletes all database users, payments/orders, reservations, and inventory** and creates fresh demo accounts/listings using the existing `.env` demo password. Migration history remains intact. `--reset` refuses to run without `--confirm-reset`; ordinary seeding remains additive. The application services must be stopped during reset; Redis databases 0/1 clear stale search/queued-task state. Backups from the performed reset are stored locally under the git-ignored and Docker-ignored `backups/` directory; PostgreSQL dumps include the previous checkout records, and the upload archive preserves their images.
 
 - Users publish sale listings. Dealers and admins may publish rental listings for eligible owned cars. Admins may manage existing cars belonging to others.
 - One physical car, identified by its unique VIN, can have only one active listing.
@@ -225,4 +298,4 @@ Without these test URLs, infrastructure tests are explicitly skipped. The suite 
 - [Valuation and rental pricing methodology](docs/valuation_methodology.md)
 - [Thesis defense walkthrough](docs/defense_demo.md)
 
-FastAPI serves the minimal Vanilla JS interface. Tailwind CDN and Google Fonts are optional visual enhancements; local CSS preserves the interface when those networks are unavailable. The application uses no external market data or payment service.
+FastAPI serves the minimal Vanilla JS interface. Tailwind CDN and Google Fonts are optional visual enhancements; local CSS preserves the interface when those networks are unavailable. The application uses no external market data or payment service; its card gateway is a local simulation.

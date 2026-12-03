@@ -18,6 +18,7 @@ def car_read(car, private=False):
         field: getattr(car, field)
         for field in [
             "id",
+            "status",
             "year",
             "mileage_km",
             "fuel_type",
@@ -25,9 +26,12 @@ def car_read(car, private=False):
             "condition",
             "color",
             "image_url",
+            "photo_set_id",
+            "body_type",
         ]
     }
     values.update(brand=car.model.brand, model=car.model)
+    values["images"] = car.images or ([car.image_url] if car.image_url else [])
     if private:
         values.update(
             {field: getattr(car, field) for field in ["owner_id", "vin", "created_at", "updated_at"]}
@@ -75,7 +79,14 @@ async def update_car(session, actor, car_id, data):
             raise DomainError(
                 409, "car_reserved", "Specifications cannot change until existing rentals finish."
             )
-        for key, value in data.model_dump(exclude_unset=True).items():
+        changes = data.model_dump(exclude_unset=True)
+        if car.photo_set_id and "color" in changes and changes["color"] != car.color:
+            raise DomainError(
+                409,
+                "verified_photo_color",
+                "Replace the stock gallery with photos of your car before changing its color.",
+            )
+        for key, value in changes.items():
             setattr(car, key, value)
         await session.flush()
         await session.refresh(car, ["updated_at"])
@@ -89,6 +100,8 @@ async def create_listing(session, actor, data):
         await lock_inventory_owner(session, car_id=data.car_id)
         car = await get_car(session, data.car_id, lock=True)
         require_owner(car, actor)
+        if car.status == "sold":
+            raise DomainError(409, "car_sold", "A sold car cannot be relisted.")
         # Check the owner's role as well: an admin cannot give a user rental inventory indirectly.
         if data.listing_type == ListingType.rent and car.owner.role not in (Role.dealer, Role.admin):
             raise DomainError(403, "dealer_required", "Rental listings require a dealer account.")
@@ -118,6 +131,8 @@ async def update_listing(session, actor, listing_id, data):
         target = changes.get("status", listing.status)
         if target == ListingStatus.sold and listing.listing_type != ListingType.sale:
             raise DomainError(422, "invalid_status", "Only sale listings can be marked sold.")
+        if target == ListingStatus.active and listing.car.status == "sold":
+            raise DomainError(409, "car_sold", "A sold car cannot be relisted.")
         if target == ListingStatus.active and listing.listing_type == ListingType.rent:
             if listing.car.owner.role not in (Role.dealer, Role.admin):
                 raise DomainError(403, "dealer_required", "Rental listings require a dealer account.")
@@ -125,6 +140,8 @@ async def update_listing(session, actor, listing_id, data):
             raise DomainError(
                 409, "car_reserved", "Existing rentals must finish before changing listing status."
             )
+        if target == ListingStatus.sold:
+            listing.car.status = "sold"
         new_price = changes.get("price_amd", listing.price_amd)
         if new_price != listing.price_amd:
             session.add(

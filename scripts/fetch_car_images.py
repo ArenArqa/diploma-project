@@ -1,12 +1,10 @@
-"""Fetch vetted exact-model Commons photographs; normal application use is offline.
+"""Restore only explicitly reviewed Commons vehicle sets; never pad a gallery.
 
-The source manifest is deliberately curated: search results can include badges,
-interiors, toy cars, collages, and different models. Original file names and
-author/license records were checked against their Commons description pages.
-Direct public upload.wikimedia.org URLs avoid depending on API availability.
+Adding a source requires visual review of model, paint, body, and same-vehicle
+identity in data/car_image_sources.json. Search results are never auto-approved.
+Existing validated files require no network access.
 """
 
-import argparse
 import hashlib
 import io
 import json
@@ -14,32 +12,44 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
 from PIL import Image, ImageOps
 
-ROOT = Path(__file__).resolve().parents[1]
+from scripts.vehicle_photo_sets import ROOT, reviewed_models
+
 DESTINATION = ROOT / "frontend/uploads/cars"
-SOURCE_MANIFEST = ROOT / "data/car_image_sources.json"
 MIN_BYTES = 15 * 1024
+USER_AGENT = "AutoMetricDiploma/3.0 (educational offline catalog; Commons attribution retained)"
 
 
 def source_records():
-    rows = json.loads(SOURCE_MANIFEST.read_text())
-    return [(row, number, photo) for row in rows for number, photo in enumerate(row["photos"], 1)]
+    return [
+        (
+            {
+                **row,
+                "set_id": group["id"],
+                "color": group["color"],
+                "body_type": group["body_type"],
+                "review": group["review"],
+            },
+            number,
+            photo,
+        )
+        for row in reviewed_models()
+        for group in row["photo_sets"]
+        for number, photo in enumerate(group["photos"], 1)
+    ]
 
 
 def local_name(row, number):
-    return f"{row['brand_slug']}/{row['model_slug']}_{number}.jpg"
+    return f"{row['set_id']}/{number:02d}.jpg"
 
 
 def commons_url(filename):
     normalized = filename.replace(" ", "_")
     digest = hashlib.md5(normalized.encode(), usedforsecurity=False).hexdigest()
     quoted = urllib.parse.quote(normalized, safe="")
-    # Wikimedia recommends cached standard thumbnail sizes over large originals.
-    # 1280px is high resolution for the demo's 200px cards and detail views.
-    return f"https://upload.wikimedia.org/wikipedia/commons/thumb/{digest[0]}/{digest[:2]}/{quoted}/1280px-{quoted}"
+    return f"https://thumb.wikimedia.org/wikipedia/commons/thumb/{digest[0]}/{digest[:2]}/{quoted}/1280px-{quoted}"
 
 
 def validate_photo(path):
@@ -54,106 +64,78 @@ def validate_photo(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def perceptual_hash(path):
+    with Image.open(path) as source:
+        small = ImageOps.grayscale(source).resize((17, 16), Image.Resampling.LANCZOS)
+        pixels = list(small.get_flattened_data())
+    result = 0
+    for y in range(16):
+        for x in range(16):
+            result = (result << 1) | (pixels[y * 17 + x] > pixels[y * 17 + x + 1])
+    return result
+
+
 def download(url):
-    request = urllib.request.Request(
-        url,
-        headers={
-            "User-Agent": "AutoMetricDiploma/1.0 (educational offline vehicle catalog)",
-        },
-    )
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                data = response.read(50 * 1024 * 1024 + 1)
-                if len(data) > 50 * 1024 * 1024:
-                    raise ValueError("Original image exceeds 50 MiB")
-                return data
-        except urllib.error.HTTPError as error:
-            if error.code not in (429, 500, 502, 503, 504) or attempt == 2:
+            request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(request, timeout=35) as response:
+                return response.read(30 * 1024 * 1024 + 1)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429 or attempt == 2:
                 raise
-            delay = max(2**attempt, int(error.headers.get("Retry-After", "5")))
-            if delay > 60:
-                raise RuntimeError("Source rate-limited; retry the fetch command later") from error
-            time.sleep(delay)
-        except (TimeoutError, urllib.error.URLError):
-            if attempt == 2:
-                raise
-            time.sleep(2**attempt)
+            # Respect rate limits on this endpoint; never switch hosts to bypass them.
+            delay = exc.headers.get("Retry-After", "30")
+            if not delay.isdigit() or int(delay) > 60:
+                raise RuntimeError("Commons requested a longer pause; resume later") from exc
+            time.sleep(max(1, int(delay)))
+    raise RuntimeError("Commons rate limit persisted")
 
 
-def fetch_images(refresh=False):
-    records = source_records()
-    credits = {}
-    previous = (
-        json.loads((DESTINATION / "credits.json").read_text())
-        if (DESTINATION / "credits.json").exists()
-        else {}
-    )
-    hashes = set()
-    failures = []
+def fetch():
+    records, credits = source_records(), {}
     for row, number, photo in records:
         name = local_name(row, number)
         target = DESTINATION / name
-        url = commons_url(photo["commons_filename"])
-        cached_source = previous.get(name, {}).get("commons_filename")
-        if refresh or not target.exists() or cached_source not in (None, photo["commons_filename"]):
+        if not target.exists():
+            raw = download(commons_url(photo["commons_filename"]))
+            if len(raw) > 30 * 1024 * 1024:
+                raise ValueError("Source exceeds download limit")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temporary = target.with_suffix(".part")
             try:
-                try:
-                    raw = download(url)
-                except urllib.error.HTTPError as error:
-                    if error.code not in (404, 429):
-                        raise
-                    # Some archived files have no cached thumbnail. Try the original
-                    # only after honoring the thumbnail service's retry response.
-                    raw = download(url.rsplit("/", 1)[0].replace("/commons/thumb/", "/commons/"))
-            except (OSError, RuntimeError) as error:
-                failures.append(f"{name}: {error}")
-                print(f"Pending {name}: {error}", flush=True)
-                continue
-            with Image.open(io.BytesIO(raw)) as original:
-                if original.format not in ("JPEG", "PNG", "MPO"):
-                    raise ValueError(f"Source must be a real raster photograph, got {original.format}: {url}")
-                image = ImageOps.exif_transpose(original).convert("RGB")
-                image.thumbnail((1800, 1400), Image.Resampling.LANCZOS)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                temporary = target.with_suffix(".part")
-                try:
-                    image.save(temporary, "JPEG", quality=93, optimize=True)
-                    validate_photo(temporary)
-                    temporary.replace(target)
-                finally:
-                    temporary.unlink(missing_ok=True)
-            time.sleep(0.4)
+                with Image.open(io.BytesIO(raw)) as source:
+                    if (
+                        source.format not in {"JPEG", "PNG", "MPO"}
+                        or source.width * source.height > 60_000_000
+                    ):
+                        raise ValueError("Invalid source photograph")
+                    image = ImageOps.exif_transpose(source).convert("RGB")
+                    image.thumbnail((1800, 1800), Image.Resampling.LANCZOS)
+                    image.save(temporary, format="JPEG", quality=91)
+                validate_photo(temporary)
+                # Compression may change bytes, but a reviewed view cannot change visually.
+                if (perceptual_hash(temporary) ^ int(photo["perceptual_hash"], 16)).bit_count() > 8:
+                    raise ValueError(f"Source changed since visual review: {name}")
+                temporary.replace(target)
+            finally:
+                temporary.unlink(missing_ok=True)
+            time.sleep(1)
         digest = validate_photo(target)
-        if digest in hashes:
-            raise ValueError(f"Duplicate photo content: {name}")
-        hashes.add(digest)
+        if digest != photo["sha256"]:
+            raise ValueError(f"Reviewed photo checksum changed: {name}; restore the committed dataset")
         credits[name] = {
             **photo,
+            "source": "https://commons.wikimedia.org/wiki/File:"
+            + urllib.parse.quote(photo["commons_filename"].replace(" ", "_")),
+            "review": row["review"],
             "brand_slug": row["brand_slug"],
             "model_slug": row["model_slug"],
-            "source": "https://commons.wikimedia.org/wiki/File:"
-            + urllib.parse.quote(photo["commons_filename"].replace(" ", "_"), safe=""),
-            "original_url": url.rsplit("/", 1)[0].replace("/commons/thumb/", "/commons/"),
-            "download_url": url,
-            "sha256": digest,
-            "changes": "EXIF orientation applied, resized and converted to JPEG. No synthetic content. "
-            "This derivative is distributed under the original CC BY-SA 4.0 license.",
+            "changes": "Resized, EXIF-oriented and converted to JPEG; gallery membership visually reviewed.",
         }
-        print(f"Validated {name}: {target.stat().st_size:,} bytes", flush=True)
-    if failures:
-        raise RuntimeError(
-            "Incomplete downloads; rerun to reuse verified local photos: " + "; ".join(failures)
-        )
-    if len(credits) < 36:
-        raise ValueError("At least 36 unique exact-model photos required")
-    (DESTINATION / "credits.json").write_text(json.dumps(credits, ensure_ascii=False, indent=2) + "\n")
-    print(f"Complete: {len(credits)} unique real photographs; all credits saved locally.")
+    (DESTINATION / "credits.json").write_text(json.dumps(credits, indent=2, ensure_ascii=False) + "\n")
+    print(f"Verified {len(records)} photographs in 144 exclusive reviewed vehicle sets (1–4 views each).")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--refresh", action="store_true", help="Download again instead of validating cached files"
-    )
-    fetch_images(parser.parse_args().refresh)
+    fetch()

@@ -60,5 +60,5 @@ def require_owner(car, actor):
 def require_visible(listing, actor=None):
     if actor and (actor.id == listing.car.owner_id or actor.role == Role.admin):
         return
-    if listing.status != "active" or not listing.car.owner.is_active:
+    if listing.status != "active" or listing.car.status == "sold" or not listing.car.owner.is_active:
         raise DomainError(404, "listing_not_found", "Listing not found.")

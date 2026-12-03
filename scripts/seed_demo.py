@@ -1,5 +1,6 @@
 """Explicit, additive synthetic demo seed. Existing demo users/inventory are never overwritten."""
 
+import argparse
 import asyncio
 import csv
 import os
@@ -9,7 +10,7 @@ from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core import clock
@@ -31,27 +32,47 @@ from app.pricing_engine.rental import price_rental
 from app.pricing_engine.types import money
 from app.pricing_engine.valuation import estimate_sale
 from app.tasks.market_statistics import run_recalculation
-from scripts.update_car_images import assign_model_photos, model_photo_urls, retire_generic_renders
+from scripts.update_car_images import assign_model_photos, retire_legacy_photos
+from scripts.vehicle_photo_sets import model_photo_sets
 
 
 def stable_id(name):
     return uuid.uuid5(uuid.NAMESPACE_URL, f"autometric-demo/{name}")
 
 
-async def seed(database_url=None):
+async def seed(database_url=None, *, reset=False):
     password = os.environ.get("DEMO_PASSWORD", "")
     if not 12 <= len(password) <= 128:
         raise SystemExit("Set DEMO_PASSWORD to 12–128 characters before seeding.")
     from scripts.install_car_photos import install_photos
 
-    install_photos()
-    photos = model_photo_urls()
+    photos = model_photo_sets()
     url = database_url or get_settings().database_url
     engine = create_async_engine(url)
     rng, instant, today = random.Random(42), clock.now(), clock.today()
     hashed = password_hasher.hash(password)
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session, session.begin():
+            if reset:
+                await session.execute(
+                    text(
+                        "TRUNCATE payments, bookings, rental_quotes, market_snapshots, listing_price_history, "
+                        "listings, cars, valuation_baselines, car_models, brands, users CASCADE"
+                    )
+                )
+            else:
+                with (Path(__file__).resolve().parents[1] / "data/demo_baselines.csv").open() as source:
+                    legacy_models = list(csv.DictReader(source))
+                legacy_ids = [
+                    stable_id(f"car/{stable_id(row['brand_slug'] + '/' + row['model_slug'])}/{index}")
+                    for row in legacy_models
+                    for index in range(12, 24)
+                ]
+                if await session.scalar(select(Car.id).where(Car.id.in_(legacy_ids)).limit(1)):
+                    raise SystemExit(
+                        "Old 288-car demo detected. Back up data, then run seed_demo --reset --confirm-reset to install the 144-car layout without reusing photos."
+                    )
+            install_photos()
             users = {}
             for role in Role:
                 email = f"{role.value}@demo.example.com"
@@ -104,8 +125,8 @@ async def seed(database_url=None):
                         version="demo-v1",
                     )
                     session.add(baseline)
-                for index in range(24):
-                    kind = ListingType.sale if index < 20 else ListingType.rent
+                for index in range(12):
+                    kind = ListingType.sale if index < 10 else ListingType.rent
                     listing_id = stable_id(f"listing/{model.id}/{index}")
                     age = rng.randint(0, 17)
                     mileage = max(0, age * 15000 + rng.randint(-10000, 65000))
@@ -128,7 +149,9 @@ async def seed(database_url=None):
                     observed = instant - timedelta(days=rng.randint(0, 80), minutes=1)
                     existing = await session.get(Listing, listing_id)
                     choices = photos[(row["brand_slug"], row["model_slug"])]
-                    image_url = choices[index % len(choices)]
+                    photo_set = choices[index]
+                    gallery = photo_set["images"]
+                    image_url = gallery[0]
                     if existing:
                         continue
                     car_id = stable_id(f"car/{model.id}/{index}")
@@ -142,8 +165,11 @@ async def seed(database_url=None):
                         condition=condition,
                         fuel_type=rng.choice(list(FuelType)),
                         transmission=Transmission.automatic,
-                        color=rng.choice(["White", "Silver", "Black", "Blue"]),
+                        color=photo_set["color"],
+                        body_type=photo_set["body_type"],
+                        photo_set_id=photo_set["id"],
                         image_url=image_url,
+                        images=gallery,
                     )
                     session.add(car)
                     await session.flush()
@@ -182,7 +208,7 @@ async def seed(database_url=None):
                     )
                     if kind == ListingType.rent:
                         # One future reservation per rental car, plus a separated past example.
-                        for offset, duration in [(2 + (index - 20) * 7, 3 + index % 3), (-14, 4)]:
+                        for offset, duration in [(2 + (index - 10) * 7, 3 + index % 3), (-14, 4)]:
                             start, end = (
                                 today + timedelta(days=offset),
                                 today + timedelta(days=offset + duration - 1),
@@ -216,10 +242,8 @@ async def seed(database_url=None):
                             )
             # Existing generic renders and missing images migrate to exact-model photographs.
             await assign_model_photos(session)
-        retire_generic_renders()
-        # Remove only legacy bundled illustrations after their database paths are replaced.
-        for legacy in (Path(__file__).resolve().parents[1] / "frontend/uploads/cars").glob("demo-*.svg"):
-            legacy.unlink()
+        async with async_sessionmaker(engine, expire_on_commit=False)() as cleanup:
+            await retire_legacy_photos(cleanup)
         # Expire cached public listing payloads after backfilling images.
         from app.services.cache import invalidate_catalog
 
@@ -231,4 +255,18 @@ async def seed(database_url=None):
 
 
 if __name__ == "__main__":
-    asyncio.run(seed())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--reset", action="store_true", help="Erase database records and create exactly 144 demo listings"
+    )
+    parser.add_argument(
+        "--confirm-reset",
+        action="store_true",
+        help="Explicitly authorize deletion of all existing database records",
+    )
+    args = parser.parse_args()
+    if args.reset and not args.confirm_reset:
+        parser.error(
+            "--reset deletes all existing users, orders, bookings, and inventory; also pass --confirm-reset"
+        )
+    asyncio.run(seed(reset=args.reset))

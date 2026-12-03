@@ -2,7 +2,7 @@ import {api, account, references, on, esc, businessToday, notify, handleError} f
 const form = document.querySelector('#publish-form');
 const fileInput = document.querySelector('#publish-image');
 const preview = document.querySelector('#publish-preview');
-let previewUrl = null, carId = null, uploadedFile = null;
+let previewUrls = [], carId = null, uploadedFiles = [];
 const year = document.querySelector('#publish-year');
 year.value = Number(businessToday().slice(0, 4)) - 5;
 year.max = Number(businessToday().slice(0, 4)) + 1;
@@ -10,21 +10,22 @@ references.then(({models, brands}) => {
   document.querySelector('#publish-model').innerHTML = models.map(m =>
     `<option value="${m.id}">${esc(brands.find(b => b.id === m.brand_id)?.name)} ${esc(m.name)}</option>`).join('');
 }).catch(handleError);
-function selectedFile() {
-  const file = fileInput.files[0];
-  if (file && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
-      !/\.(jpe?g|png|webp)$/i.test(file.name) || file.size > 5 * 1024 * 1024)) {
-    throw new Error('Choose a JPG, PNG, or WebP file of at most 5 MB.');
-  }
-  return file;
+function clearPreviews() {
+  previewUrls.forEach(url=>URL.revokeObjectURL(url));previewUrls=[];preview.replaceChildren();preview.hidden=true;
 }
-on(fileInput, 'change', () => {
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  preview.hidden = true; preview.removeAttribute('src'); previewUrl = null;
+function selectedFiles() {
+  const files=[...fileInput.files];
+  if(files.length>12)throw new Error('Choose at most 12 images.');
+  for(const file of files)if(!['image/jpeg','image/png','image/webp'].includes(file.type)||!/\.(jpe?g|png|webp)$/i.test(file.name)||file.size>5*1024*1024)throw new Error('Each photograph must be a JPG, PNG, or WebP file of at most 5 MB.');
+  return files;
+}
+on(fileInput,'change',()=>{
+  clearPreviews();
   try {
-    const file = selectedFile();
-    if (file) { previewUrl = URL.createObjectURL(file); preview.src = previewUrl; preview.hidden = false; }
-  } catch (error) { fileInput.value = ''; throw error; }
+    for(const file of selectedFiles()){
+      const img=document.createElement('img');img.alt=file.name;img.src=URL.createObjectURL(file);previewUrls.push(img.src);preview.append(img);preview.hidden=false;
+    }
+  } catch(error){fileInput.value='';throw error;}
 });
 on('#publish-open', 'click', () => {
   if (!account) { document.querySelector('#auth-dialog').showModal(); return; }
@@ -34,16 +35,15 @@ on('#publish-open', 'click', () => {
 });
 document.addEventListener('sessionchange', () => {
   document.querySelector('#publish-dialog').close();
-  form.reset(); carId = null; uploadedFile = null;
+  form.reset(); carId = null; uploadedFiles = [];
   document.querySelector('#vehicle-fields').disabled = false;
   document.querySelector('#publish-status').textContent = '';
-  if (previewUrl) URL.revokeObjectURL(previewUrl);
-  previewUrl = null; preview.hidden = true; preview.removeAttribute('src');
+  clearPreviews();
 });
 on(form, 'submit', async e => {
   e.preventDefault();
   if (!account) throw new Error('Sign in to publish a listing.');
-  const file = selectedFile();
+  const files = selectedFiles();
   const values = Object.fromEntries(new FormData(form));
   const button = form.querySelector('[type=submit]'); button.disabled = true;
   const status = document.querySelector('#publish-status');
@@ -58,20 +58,19 @@ on(form, 'submit', async e => {
       carId = car.id;
       document.querySelector('#vehicle-fields').disabled = true;
     }
-    if (file && file !== uploadedFile) {
-      status.textContent = 'Uploading image…';
-      const data = new FormData(); data.append('file', file);
-      await api(`/cars/${carId}/image`, {method:'POST', body:data});
-      uploadedFile = file;
+    if (files.length && (files.length !== uploadedFiles.length || files.some((file,index)=>file!==uploadedFiles[index]))) {
+      status.textContent = 'Uploading photographs…';
+      const data = new FormData(); files.forEach(file=>data.append('files',file));data.set('replace','true');
+      await api(`/cars/${carId}/images`, {method:'POST', body:data});
+      uploadedFiles = files;
     }
     status.textContent = 'Publishing listing…';
     await api('/listings', {method:'POST', body:{car_id:carId, listing_type:values.listing_type,
       title:values.title, description:values.description, city:values.city, price_amd:values.price_amd}});
     document.querySelector('#publish-dialog').close();
-    form.reset(); carId = null; uploadedFile = null;
+    form.reset(); carId = null; uploadedFiles = [];
     document.querySelector('#vehicle-fields').disabled = false; status.textContent = '';
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = null; preview.hidden = true; preview.removeAttribute('src');
+    clearPreviews();
     notify('Your listing is published.'); document.dispatchEvent(new Event('listingpublished'));
   } catch (error) {
     status.textContent = carId ? 'Car details saved. Correct the issue and retry to continue with this car.' : '';

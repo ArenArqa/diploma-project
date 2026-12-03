@@ -87,7 +87,9 @@ async def test_actual_celery_worker_persists_snapshots(db, inventory, tmp_path):
     logfile = (tmp_path / "worker.log").open("w+")
     worker = subprocess.Popen(
         [
-            str(__import__("pathlib").Path(sys.executable).with_name("celery")),
+            sys.executable,
+            "-m",
+            "celery",
             "-A",
             "app.tasks.celery_app:celery_app",
             "worker",

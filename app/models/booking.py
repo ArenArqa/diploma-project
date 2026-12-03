@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     String,
+    UniqueConstraint,
     text,
 )
 from sqlalchemy.dialects.postgresql import DATERANGE, ExcludeConstraint, Range
@@ -49,7 +50,14 @@ class Booking(Base):
             Booking.end_date,
         ],
     )
+    payment: Mapped["Payment | None"] = relationship(  # noqa: F821
+        lazy="raise",
+        back_populates="booking",
+        uselist=False,
+        foreign_keys="[Payment.rental_booking_id, Payment.car_id, Payment.user_id]",
+    )
     __table_args__ = (
+        UniqueConstraint("id", "car_id", "renter_id", name="uq_booking_payment_identity"),
         ForeignKeyConstraint(
             ["quote_id", "car_id", "renter_id", "start_date", "end_date"],
             [

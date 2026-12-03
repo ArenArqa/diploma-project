@@ -76,7 +76,7 @@ def search_query(params):
         .join(Car)
         .join(CarModel)
         .join(User, Car.owner_id == User.id)
-        .where(Listing.status == ListingStatus.active, User.is_active.is_(True))
+        .where(Listing.status == ListingStatus.active, Car.status == "available", User.is_active.is_(True))
     )
     for value, expression in [
         (params.brand_id, CarModel.brand_id == params.brand_id),

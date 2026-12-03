@@ -52,7 +52,7 @@ async def availability(listing_id: UUID, start_date: date, end_date: date, sessi
 
 @router.post("/bookings", response_model=BookingRead, status_code=201)
 async def book(data: BookingCreate, actor: Actor, session: Session, response: Response):
-    result, created = await accept_quote(session, actor, data.quote_id)
+    result, created = await accept_quote(session, actor, data.quote_id, data)
     response.status_code = 201 if created else 200
     return result
 
@@ -65,7 +65,11 @@ async def my_bookings(
     offset: int = Query(0, ge=0, le=10000),
     status: BookingStatus | None = None,
 ):
-    query = select(Booking).where(Booking.renter_id == actor.id).options(joinedload(Booking.quote))
+    query = (
+        select(Booking)
+        .where(Booking.renter_id == actor.id)
+        .options(joinedload(Booking.quote), joinedload(Booking.payment))
+    )
     if status:
         query = query.where(Booking.status == status)
     return await offset_page(
@@ -85,7 +89,11 @@ async def rental_reservations(
     offset: int = Query(0, ge=0, le=10000),
     status: BookingStatus | None = None,
 ):
-    query = select(Booking).join(Car, Booking.car_id == Car.id).options(joinedload(Booking.quote))
+    query = (
+        select(Booking)
+        .join(Car, Booking.car_id == Car.id)
+        .options(joinedload(Booking.quote), joinedload(Booking.payment))
+    )
     if actor.role != Role.admin:
         query = query.where(Car.owner_id == actor.id)
     if status:

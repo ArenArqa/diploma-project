@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator
@@ -37,6 +38,7 @@ class CarUpdate(Patch):
 
 class CarPublicRead(Schema):
     id: UUID
+    status: Literal["available", "sold"] = "available"
     brand: BrandRead
     model: ModelRead
     year: int
@@ -45,7 +47,10 @@ class CarPublicRead(Schema):
     transmission: Transmission
     condition: Condition
     color: str | None
+    photo_set_id: str | None = None
+    body_type: str | None = None
     image_url: str | None = None
+    images: list[str] = Field(default_factory=list)
 
 
 class CarPrivateRead(CarPublicRead):

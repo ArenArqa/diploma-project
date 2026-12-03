@@ -15,6 +15,7 @@
       <button class="nav-link active" data-tab="catalog">Marketplace</button>
       <button class="nav-link" data-tab="valuation">Car valuation</button>
       <button class="nav-link" data-tab="rental">Rentals</button>
+      <button class="nav-link" data-tab="orders">My Orders & Payments</button>
       <button class="nav-link" data-tab="insights">Insights</button>
     </nav>
     <div class="account"><span id="account-name"></span><button id="login-open" class="button small">Sign in <span>↗</span></button><button id="logout" class="button secondary small" hidden>Sign out</button></div>
@@ -59,7 +60,7 @@
     </section>
 
     <section id="rental" class="tab-panel" hidden>
-      <div class="section-heading"><div><p class="eyebrow">PLAN YOUR NEXT JOURNEY</p><h2>Pick your dates. Hit the road.</h2></div><span class="tag">Instant reservations · No payment</span></div>
+      <div class="section-heading"><div><p class="eyebrow">PLAN YOUR NEXT JOURNEY</p><h2>Pick your dates. Hit the road.</h2></div><span class="tag">Cash or card · Demo checkout</span></div>
       <div class="two-column"><div class="panel stack">
         <form id="quote-form" class="stack"><label>Rental car<select id="rental-listing" name="listing_id" required></select></label>
           <div class="calendar-heading"><button id="calendar-prev" type="button" class="icon-button" aria-label="Previous month">←</button><h3 id="calendar-month"></h3><button id="calendar-next" type="button" class="icon-button" aria-label="Next month">→</button></div>
@@ -72,12 +73,24 @@
       <div class="section-heading"><h3>Your reservations</h3><button id="refresh-bookings" class="text-button">Refresh ↻</button></div><div id="my-bookings" class="stack"><p class="muted">Sign in to see your reservations.</p></div>
     </section>
 
+    <section id="orders" class="tab-panel" hidden>
+      <div class="section-heading"><div><p class="eyebrow">YOUR AUTOMETRIC ACCOUNT</p><h2>My Orders & Payments</h2></div><button id="orders-refresh" class="text-button">Refresh ↻</button></div>
+      <div id="orders-list" class="panel"><p class="muted">Sign in to see your orders and payments.</p></div>
+      <div class="pagination"><button id="orders-prev" class="button secondary" disabled>← Previous</button><button id="orders-next" class="button secondary" disabled>Next →</button></div>
+    </section>
+
     <section id="insights" class="tab-panel" hidden>
       <div class="section-heading"><div><p class="eyebrow">A VIEW OF THE MARKET</p><h2>Turn activity into insight.</h2></div><span class="tag">Dealer & admin workspace</span></div>
       <p id="insights-access" class="muted">Sign in with a dealer or admin account to view analytics.</p>
       <div id="inventory-summary" class="metric-grid"></div>
       <form id="insights-form" class="panel inline-form"><label>Model<select id="insights-model" name="model_id" required></select></label><label>Market<select name="listing_type"><option value="sale">Sale</option><option value="rent">Rental</option></select></label><button class="button">View market statistics ↗</button></form>
       <div id="market-result" class="panel" hidden></div>
+      <div id="payment-ledger-panel" hidden>
+        <div class="section-heading"><h3>Orders & payments received</h3><button id="ledger-refresh" class="text-button">Refresh ↻</button></div>
+        <p class="muted">Dealers see their own transactions. Admins see the platform ledger. Amounts distinguish simulated card payments from cash still due.</p>
+        <div id="payment-ledger" class="panel"></div>
+        <div class="pagination"><button id="ledger-prev" class="button secondary" disabled>← Previous</button><button id="ledger-next" class="button secondary" disabled>Next →</button></div>
+      </div>
     </section>
   </main>
 
@@ -97,8 +110,8 @@
         <div class="field-row"><label>Fuel<select name="fuel_type"><option value="gasoline">Gasoline</option><option value="diesel">Diesel</option><option value="hybrid">Hybrid</option><option value="electric">Electric</option><option value="lpg">LPG</option></select></label><label>Transmission<select name="transmission"><option value="automatic">Automatic</option><option value="manual">Manual</option></select></label></div>
         <label>Condition<select name="condition"><option value="good">Good</option><option value="excellent">Excellent</option><option value="fair">Fair</option><option value="poor">Poor</option></select></label>
       </fieldset>
-      <label>Car image · optional<input id="publish-image" type="file" accept="image/jpeg,image/png,image/webp"><span class="muted">JPG, PNG, or WebP · up to 5 MB</span></label>
-      <img id="publish-preview" class="upload-preview" alt="Selected car image preview" hidden>
+      <label>Car photographs · optional<input id="publish-image" type="file" accept="image/jpeg,image/png,image/webp" multiple><span class="muted">Select up to 12 JPG, PNG, or WebP files · 5 MB each · first photo is the cover</span></label>
+      <div id="publish-preview" class="upload-previews" aria-label="Selected photo previews" hidden></div>
       <label>Listing type<select name="listing_type" id="publish-type"><option value="sale">For sale</option><option value="rent">For rent · dealers</option></select></label>
       <label>Title<input name="title" maxlength="150" required></label>
       <div class="field-row"><label>City<input name="city" value="Yerevan" maxlength="100" required></label><label>Price · AMD (daily base for rent)<input name="price_amd" type="number" min="1" step="1" required></label></div>
@@ -107,6 +120,38 @@
       <button class="button" type="submit">Publish listing ↗</button>
     </form>
   </dialog>
+  <dialog id="checkout-dialog" aria-labelledby="checkout-heading">
+    <button id="checkout-close" class="dialog-close icon-button" data-close="checkout-dialog" aria-label="Close checkout">×</button>
+    <p class="eyebrow">ONE LAST STEP</p><h2 id="checkout-heading">Your next move, confirmed.</h2>
+    <p class="demo-notice">Demo checkout · Card payments are simulated. Use test details only; no real money is charged.</p>
+    <div id="checkout-summary" class="checkout-summary"></div>
+    <form id="checkout-form" class="stack" autocomplete="off">
+      <fieldset id="checkout-controls" class="stack">
+        <fieldset class="payment-selector"><legend>Choose your payment method</legend>
+          <label class="payment-option selected"><input type="radio" name="payment_method" value="card" checked><span><strong>Pay by Card</strong><small>Visa / Mastercard / ArCa · Demo</small></span></label>
+          <label class="payment-option"><input type="radio" name="payment_method" value="cash"><span><strong>Pay with Cash</strong><small>On pickup / key handover</small></span></label>
+        </fieldset>
+        <fieldset id="checkout-card-fields" class="stack">
+          <p class="muted">Test Visa: 4242 4242 4242 4242 · any future expiry · CVV 123.</p>
+          <label>Card number<input name="card_number" inputmode="numeric" maxlength="23" placeholder="XXXX XXXX XXXX XXXX" required aria-describedby="card-validation"></label>
+          <small id="card-validation" class="muted" aria-live="polite"></small>
+          <label>Cardholder name<input name="holder_name" maxlength="100" placeholder="Full name on card" required></label>
+          <div class="field-row"><label>Expiry · MM/YY<input name="expiry" inputmode="numeric" maxlength="5" placeholder="MM/YY" required></label><label>CVV<input name="cvv" type="password" inputmode="numeric" maxlength="3" placeholder="123" required></label></div>
+        </fieldset>
+        <p id="checkout-cash-note" class="demo-notice" hidden>Pay the full amount in cash when collecting the vehicle. Arrange a pickup time with the seller and present your order reference at key handover.</p>
+        <div class="field-row"><label>Pickup city<input name="pickup_city" maxlength="100" required></label><label>Contact phone · optional<input name="phone" type="tel" maxlength="40" placeholder="+374 00 000000"></label></div>
+      </fieldset>
+      <p id="checkout-error" class="checkout-error" role="alert"></p>
+      <button id="checkout-submit" class="button" type="submit">Complete Payment · Demo</button>
+      <p class="muted">Only the card brand and last four digits appear on your receipt. Full card numbers, CVV, expiry, and cardholder name are not saved.</p>
+    </form>
+  </dialog>
+  <dialog id="receipt-dialog" aria-labelledby="receipt-heading">
+    <button class="dialog-close icon-button" data-close="receipt-dialog" aria-label="Close receipt">×</button>
+    <div id="receipt-content" class="stack"></div>
+    <div class="receipt-actions"><button id="receipt-print" class="button">Print / Save PDF</button><button id="receipt-download" class="button secondary">Download receipt</button><button id="receipt-orders" class="text-button">My Orders & Payments ↗</button></div>
+  </dialog>
+  <script type="module" src="/static/js/checkout.js"></script>
   <script type="module" src="/static/js/publish.js"></script>
   <script type="module" src="/static/js/api.js"></script>
   <script type="module" src="/static/js/auth.js"></script>

@@ -5,6 +5,7 @@ from app.models.car import Car
 from app.models.car_model import CarModel
 from app.models.listing import Listing
 from app.models.market_snapshot import MarketSnapshot
+from app.models.payment import Payment
 from app.models.price_history import PriceHistory
 from app.models.rental_quote import RentalQuote
 from app.models.user import User
@@ -18,6 +19,7 @@ __all__ = [
     "CarModel",
     "Listing",
     "MarketSnapshot",
+    "Payment",
     "PriceHistory",
     "RentalQuote",
     "User",

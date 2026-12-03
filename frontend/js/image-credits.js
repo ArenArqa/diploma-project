@@ -17,6 +17,8 @@ fetch('/uploads/cars/credits.json').then(response => {
     const license = document.createElement('a'); license.href = credit.license_url;
     license.textContent = credit.license; license.className = 'text-button';
     const changes = document.createElement('p'); changes.className = 'muted'; changes.textContent = credit.changes;
-    body.append(title, author, source, license, changes); article.append(image, body); host.append(article);
+    const vehicle = document.createElement('p'); vehicle.className = 'muted';
+    vehicle.textContent = `${credit.verified_color} ${credit.verified_body_type} · ${credit.vehicle_set_id}`;
+    body.append(title, vehicle, author, source, license, changes); article.append(image, body); host.append(article);
   }
 }).catch(error => document.querySelector('#credits-error').textContent = error.message);

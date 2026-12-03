@@ -1,42 +1,60 @@
+import copy
 import csv
-import hashlib
 import json
-from collections import Counter
+
+import pytest
 
 from scripts.fetch_car_images import DESTINATION, ROOT, local_name, source_records, validate_photo
-from scripts.update_car_images import model_photo_urls
+from scripts.vehicle_photo_sets import model_photo_sets, reviewed_models
 
 
-def test_every_supported_model_has_three_unique_real_photos():
-    records = source_records()
+def test_reviewed_dataset_has_exact_models_exclusive_vehicle_sets_and_valid_rasters():
     with (ROOT / "data/demo_baselines.csv").open() as source:
         expected = {(row["brand_slug"], row["model_slug"]) for row in csv.DictReader(source)}
-    counts = Counter((row["brand_slug"], row["model_slug"]) for row, _, _ in records)
-    assert set(counts) == expected and len(expected) == 12
-    assert all(3 <= count <= 5 for count in counts.values())
-    digests = set()
+    groups = model_photo_sets()
+    assert set(groups) == expected and len(expected) == 12
+    assert all(len(sets) == 12 for sets in groups.values())
+    all_sets = [group for sets in groups.values() for group in sets]
+    assert len({group["id"] for group in all_sets}) == 144
+    assert sum(len(group["images"]) for group in all_sets) == 180
+    assert any(len(group["images"]) == 1 for group in all_sets)  # Never pad with unrelated angles.
     credits = json.loads((DESTINATION / "credits.json").read_text())
-    for row, number, photo in records:
+    hashes = set()
+    for row, number, photo in source_records():
         name = local_name(row, number)
         digest = validate_photo(DESTINATION / name)
-        assert digest not in digests, f"Reused photo: {name}"
-        digests.add(digest)
-        assert credits[name]["sha256"] == digest
+        assert digest not in hashes
+        hashes.add(digest)
+        assert digest == credits[name]["sha256"] == photo["sha256"]
+        assert credits[name]["vehicle_set_id"] == row["set_id"]
+        assert photo["verified_color"] == row["color"]
+        assert photo["verified_body_type"] == row["body_type"]
         assert credits[name]["author"] == photo["author"]
-        assert credits[name]["commons_filename"] == photo["commons_filename"]
         assert credits[name]["source"].startswith("https://commons.wikimedia.org/wiki/File:")
-        assert credits[name]["license_url"] == "https://creativecommons.org/licenses/by-sa/4.0/"
-    assert len(digests) >= 36
+        assert photo["license_url"].startswith(
+            ("https://creativecommons.org/", "https://commons.wikimedia.org/")
+        )
+    assert len(hashes) == 180
+    assert len({photo["commons_filename"] for _, _, photo in source_records()}) == 180
 
 
-def test_each_photo_url_belongs_to_its_exact_model():
-    for (brand, model), urls in model_photo_urls().items():
-        assert len(urls) == len(set(urls)) >= 3
-        assert all(url.startswith(f"/uploads/cars/{brand}/{model}_") and url.endswith(".jpg") for url in urls)
-
-
-def test_source_files_are_distinct_across_models():
-    sources = [
-        hashlib.sha256(photo["commons_filename"].encode()).hexdigest() for _, _, photo in source_records()
-    ]
-    assert len(sources) == len(set(sources))
+@pytest.mark.parametrize("fault", ["color", "body", "model", "reused_photo", "unreviewed", "empty"])
+def test_registry_rejects_unreviewed_or_mixed_vehicle_membership(tmp_path, fault):
+    rows = copy.deepcopy(reviewed_models())
+    first = rows[0]["photo_sets"][0]
+    if fault == "color":
+        first["photos"][0]["verified_color"] = "Pink"
+    elif fault == "body":
+        first["photos"][0]["verified_body_type"] = "coupe"
+    elif fault == "model":
+        first["id"] = "toyota/camry/set_01"
+    elif fault == "reused_photo":
+        first["photos"].append(first["photos"][0])
+    elif fault == "unreviewed":
+        first["review"]["method"] = "filename_guess"
+    else:
+        first["photos"] = []
+    path = tmp_path / "sources.json"
+    path.write_text(json.dumps(rows))
+    with pytest.raises(ValueError):
+        reviewed_models(path)

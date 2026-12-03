@@ -2,11 +2,13 @@ from sqlalchemy import select
 
 from app.core import clock
 from app.core.exceptions import DomainError
-from app.models import Booking, RentalQuote
+from app.models import Booking, Payment, RentalQuote
 from app.models.enums import BookingStatus, ListingStatus, Role
 from app.repositories.bookings import ensure_available, get_booking
 from app.repositories.inventory import get_car, get_listing
 from app.schemas.booking import BookingRead
+from app.schemas.payment import CheckoutCreate
+from app.services.payments import new_payment, receipt_read
 from app.services.quotes import quote_read, validate_dates
 from app.services.transactions import transaction
 
@@ -23,6 +25,7 @@ def booking_read(booking):
         else "in_progress"
     )
     return BookingRead(
+        payment=receipt_read(booking.payment, booking) if booking.payment else None,
         **{
             field: getattr(booking, field)
             for field in [
@@ -52,7 +55,8 @@ async def require_participant(session, booking, actor):
         raise DomainError(404, "booking_not_found", "Booking not found.")
 
 
-async def accept_quote(session, actor, quote_id):
+async def accept_quote(session, actor, quote_id, checkout=None):
+    checkout = checkout or CheckoutCreate()
     async with transaction(session):
         quote = await session.get(RentalQuote, quote_id)
         if not quote or quote.renter_id != actor.id:
@@ -65,7 +69,7 @@ async def accept_quote(session, actor, quote_id):
             raise DomainError(409, "quote_expired", "This quote expired. Request a new quote.")
         validate_dates(quote.start_date, quote.end_date)
         listing = await get_listing(session, quote.listing_id)
-        if listing.status != ListingStatus.active or not car.owner.is_active:
+        if listing.status != ListingStatus.active or car.status == "sold" or not car.owner.is_active:
             raise DomainError(409, "listing_unavailable", "This rental listing is no longer available.")
         if car.owner_id == actor.id:
             raise DomainError(403, "self_rental", "You cannot rent your own car.")
@@ -78,6 +82,8 @@ async def accept_quote(session, actor, quote_id):
             end_date=quote.end_date,
         )
         session.add(booking)
+        await session.flush()
+        session.add(new_payment(actor, car, listing, checkout, booking=booking, amount=quote.total_price_amd))
         await session.flush()
         response = booking_read(await get_booking(session, booking.id))
     return response, True
@@ -95,6 +101,11 @@ async def cancel_booking(session, actor, booking_id, reason):
             return booking_read(booking)
         if booking.start_date <= clock.today():
             raise DomainError(409, "rental_started", "Cancellation is only allowed before the start date.")
+        payment = await session.scalar(
+            select(Payment).where(Payment.rental_booking_id == booking.id).with_for_update()
+        )
+        if payment:
+            payment.status = "refunded" if payment.payment_method == "card" else "cancelled"
         booking.status = BookingStatus.cancelled
         booking.cancelled_at, booking.cancelled_by = clock.now(), actor.id
         booking.cancellation_reason = reason
