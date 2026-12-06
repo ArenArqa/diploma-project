@@ -7,6 +7,7 @@ from pydantic import Field, field_validator
 from app.core import clock
 from app.models.enums import Condition, FuelType, Transmission
 from app.schemas.common import Patch, Schema
+from app.schemas.inspection import DamageReports
 from app.schemas.reference import BrandRead, ModelRead
 
 
@@ -18,6 +19,7 @@ class CarCreate(Schema):
     fuel_type: FuelType
     transmission: Transmission
     condition: Condition
+    damage_reports: DamageReports = Field(default_factory=list)
     color: str | None = Field(default=None, max_length=40)
 
     @field_validator("year")
@@ -29,6 +31,7 @@ class CarCreate(Schema):
 
 
 class CarUpdate(Patch):
+    damage_reports: DamageReports | None = None
     mileage_km: int | None = Field(default=None, ge=0, le=2147483647)
     fuel_type: FuelType | None = None
     transmission: Transmission | None = None
@@ -49,6 +52,7 @@ class CarPublicRead(Schema):
     color: str | None
     photo_set_id: str | None = None
     body_type: str | None = None
+    damage_reports: DamageReports = Field(default_factory=list)
     image_url: str | None = None
     images: list[str] = Field(default_factory=list)
 

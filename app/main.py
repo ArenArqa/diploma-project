@@ -26,7 +26,7 @@ async def lifespan(app):
 
 
 app = FastAPI(
-    title="Smart Car Marketplace & Rental Platform",
+    title="ArmAutoX · Smart Car Marketplace & Rental Platform",
     version="0.1.0",
     lifespan=lifespan,
     description="AMD marketplace with explainable synthetic valuation and overlap-safe rentals.",

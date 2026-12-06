@@ -17,12 +17,32 @@ export function galleryMarkup(car, fallback) {
 export function wireGallery(container, car) {
   const root=container.querySelector('[data-gallery]');
   if(!root)return;
-  const images=imageUrls(car);let index=0;
+  const images=imageUrls(car);let index=0, transitionVersion=0;
   function show(next) {
     if(!images.length)return;
-    index=(next+images.length)%images.length;
+    const target=(next+images.length)%images.length;
+    if(target===index)return;
+    const direction=next>index?1:-1, version=++transitionVersion;
+    index=target;
     const main=root.querySelector('[data-gallery-main]');
-    main.parentElement.classList.remove('has-image');main.hidden=false;main.src=images[index];
+    root.querySelectorAll('.gallery-outgoing').forEach(image=>image.remove());
+    main.getAnimations().forEach(animation=>animation.cancel());
+    const frame=main.parentElement;
+    const outgoing=main.complete && main.naturalWidth && !main.hidden ? main.cloneNode() : null;
+    if(outgoing){outgoing.removeAttribute('data-gallery-main');outgoing.alt='';outgoing.setAttribute('aria-hidden','true');outgoing.className='gallery-outgoing';frame.insertBefore(outgoing,main);}
+    main.hidden=false;
+    const reveal=()=>{
+      if(version!==transitionVersion)return;
+      if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches && main.animate){
+        const options={duration:260,easing:'cubic-bezier(.22,1,.36,1)'};
+        main.animate([{opacity:0,transform:`translateX(${direction*12}px)`},{opacity:1,transform:'translateX(0)'}],options);
+        if(outgoing){const animation=outgoing.animate([{opacity:1},{opacity:0}],options);animation.onfinish=()=>outgoing.remove();}
+      }else outgoing?.remove();
+    };
+    main.onload=reveal;
+    main.onerror=()=>{if(version===transitionVersion){outgoing?.remove();frame.classList.remove('has-image');}};
+    if(!outgoing)frame.classList.remove('has-image');
+    main.src=images[index];
     main.alt=`${car.brand.name} ${car.model.name} · photo ${index+1}`;
     root.querySelector('[data-gallery-count]').textContent=`${index+1}/${images.length}`;
     root.querySelectorAll('[data-gallery-index]').forEach((button,i)=>{

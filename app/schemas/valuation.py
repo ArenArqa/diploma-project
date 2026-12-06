@@ -6,9 +6,11 @@ from pydantic import Field, field_validator
 from app.core import clock
 from app.models.enums import Condition
 from app.schemas.common import DecimalValue, Schema
+from app.schemas.inspection import DamageReports
 
 
 class SaleValuationRequest(Schema):
+    damage_reports: DamageReports = Field(default_factory=list)
     model_id: UUID
     year: int = Field(ge=1900, le=2100)
     mileage_km: int = Field(ge=0, le=2147483647)
@@ -27,6 +29,7 @@ class ValuationFactors(Schema):
     age_multiplier: DecimalValue
     mileage_multiplier: DecimalValue
     condition_multiplier: DecimalValue
+    damage_multiplier: DecimalValue
     market_multiplier: DecimalValue
     uncertainty_fraction: DecimalValue
 

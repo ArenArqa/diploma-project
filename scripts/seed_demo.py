@@ -32,6 +32,7 @@ from app.pricing_engine.rental import price_rental
 from app.pricing_engine.types import money
 from app.pricing_engine.valuation import estimate_sale
 from app.tasks.market_statistics import run_recalculation
+from scripts.seed_inspections import demo_reports
 from scripts.update_car_images import assign_model_photos, retire_legacy_photos
 from scripts.vehicle_photo_sets import model_photo_sets
 
@@ -170,6 +171,7 @@ async def seed(database_url=None, *, reset=False):
                         photo_set_id=photo_set["id"],
                         image_url=image_url,
                         images=gallery,
+                        damage_reports=demo_reports(car_id),
                     )
                     session.add(car)
                     await session.flush()

@@ -29,6 +29,9 @@ class Car(Base):
     color: Mapped[str | None] = mapped_column(String(40))
     photo_set_id: Mapped[str | None] = mapped_column(String(120), unique=True)
     body_type: Mapped[str | None] = mapped_column(String(20))
+    damage_reports: Mapped[list[dict]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
     images: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default=text("'[]'::jsonb"))
     image_url: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[Created]
@@ -36,6 +39,10 @@ class Car(Base):
     model: Mapped["CarModel"] = relationship(lazy="raise")
     owner: Mapped["User"] = relationship(lazy="raise")
     __table_args__ = (
+        CheckConstraint(
+            "jsonb_typeof(damage_reports) = 'array' AND jsonb_array_length(damage_reports) <= 30",
+            name="damage_reports_array",
+        ),
         CheckConstraint(
             "body_type IN ('sedan','hatchback','wagon','suv','coupe','convertible','liftback')",
             name="body_type",

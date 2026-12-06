@@ -1,6 +1,6 @@
 # Explainable valuation and dynamic pricing
 
-All coefficients and baseline prices are illustrative, versioned diploma parameters. Current versions are `sale-v1`, `rent-v1`, and baseline dataset `demo-v1`. NumPy calculates robust statistics; Decimal handles monetary multiplication and half-up whole-AMD rounding. API decimals use fixed-point strings.
+All coefficients and baseline prices are illustrative, versioned diploma parameters. Current versions are `sale-v2-inspection`, `rent-v1`, and baseline dataset `demo-v1`. NumPy calculates robust statistics; Decimal handles monetary multiplication and half-up whole-AMD rounding. API decimals use fixed-point strings.
 
 ## Sale valuation
 
@@ -75,3 +75,5 @@ Market statistics use a repeatable database snapshot and commit one atomic batch
 Run `python -m scripts.evaluate_valuation` to generate 600 held-out synthetic observations with an independent fixed random seed and lognormal target noise. It reports MAE in AMD, median absolute percentage error, and heuristic-range coverage.
 
 The evaluation measures behavior against known synthetic rules. It does not validate the coefficients or baseline assumptions for Armenia. Real predictive evaluation would require licensed, representative transaction data, temporal holdouts, stronger condition/trim features, and empirical interval calibration.
+
+Inspection adjustment (`sale-v2-inspection`): after existing age, mileage, condition, and market factors, multiply by `1 - min(0.08, sum(strongest penalty per zone))`. Penalties are minor 0.005, moderate 0.02, repaired 0.0025. Empty reports yield multiplier 1. Duplicate markers in a zone do not compound the deduction.

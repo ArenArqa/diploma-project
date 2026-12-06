@@ -36,6 +36,7 @@ async def value_car(session, data):
         year=data.year,
         mileage_km=data.mileage_km,
         condition=data.condition,
+        damage_reports=data.model_dump()["damage_reports"],
         current_year=clock.today().year,
         market_multiplier=snapshot.sale_market_multiplier if usable else 1,
         sample_count=snapshot.sample_count if usable else 0,

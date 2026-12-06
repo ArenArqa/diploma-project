@@ -2,17 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AutoMetric · Smart car marketplace</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>window.tailwind = window.tailwind || {};
-    window.tailwind.config = {corePlugins: {preflight: false}};</script>
+  <title>ArmAutoX · Smart car marketplace</title>
+  <meta name="theme-color" content="#153e3a">
   <link rel="stylesheet" href="/static/css/styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="topbar">
-    <a class="brand" href="/" aria-label="AutoMetric home"><span class="brand-icon">A<span>↗</span></span>AutoMetric<span class="brand-dot">.</span></a>
+    <a class="brand" href="/" aria-label="ArmAutoX home"><span class="brand-icon">A<span>↗</span></span>ArmAutoX<span class="brand-dot">.</span></a>
     <nav aria-label="Main navigation">
-      <button class="nav-link active" data-tab="catalog">Marketplace</button>
+      <button class="nav-link active" data-tab="catalog" aria-current="page">Marketplace</button>
       <button class="nav-link" data-tab="valuation">Car valuation</button>
       <button class="nav-link" data-tab="rental">Rentals</button>
       <button class="nav-link" data-tab="orders">My Orders & Payments</button>
@@ -21,7 +20,7 @@
     <div class="account"><span id="account-name"></span><button id="login-open" class="button small">Sign in <span>↗</span></button><button id="logout" class="button secondary small" hidden>Sign out</button></div>
   </header>
 
-  <main>
+  <main id="main-content">
     <section class="hero">
       <div><p class="eyebrow"><span class="live-dot"></span> ARMENIA · SMARTER CAR DECISIONS</p><h1>Your next move,<br><span>backed by numbers.</span></h1><p class="hero-copy">Find the right car. Understand its value.<br>Book your next journey with confidence.</p></div>
       <aside class="hero-note"><span class="note-symbol">↗</span><p>Less guesswork.<br>More open roads.</p><small>AMD prices · Transparent calculations</small></aside>
@@ -54,6 +53,7 @@
         <label>Model<select id="valuation-model" name="model_id" required></select></label>
         <div class="field-row"><label>Production year<input name="year" id="valuation-year" type="number" min="1900" required></label><label>Mileage · km<input name="mileage_km" type="number" min="0" value="75000" required></label></div>
         <label>Condition<select name="condition"><option value="good">Good</option><option value="excellent">Excellent</option><option value="fair">Fair</option><option value="poor">Poor</option></select></label>
+        <div id="valuation-inspection"></div>
         <button class="button" type="submit">Calculate market value <span>↗</span></button>
         <p class="muted">An explainable diploma demonstration using synthetic baselines and asking prices. The range is heuristic.</p>
       </form><div id="valuation-result" class="panel result-panel"><span class="large-symbol">≈</span><h3>A clearer picture of value.</h3><p class="muted">Choose a model and enter its details to see a recommended price and every factor behind it.</p></div></div>
@@ -74,7 +74,7 @@
     </section>
 
     <section id="orders" class="tab-panel" hidden>
-      <div class="section-heading"><div><p class="eyebrow">YOUR AUTOMETRIC ACCOUNT</p><h2>My Orders & Payments</h2></div><button id="orders-refresh" class="text-button">Refresh ↻</button></div>
+      <div class="section-heading"><div><p class="eyebrow">YOUR ARMAUTOX ACCOUNT</p><h2>My Orders & Payments</h2></div><button id="orders-refresh" class="text-button">Refresh ↻</button></div>
       <div id="orders-list" class="panel"><p class="muted">Sign in to see your orders and payments.</p></div>
       <div class="pagination"><button id="orders-prev" class="button secondary" disabled>← Previous</button><button id="orders-next" class="button secondary" disabled>Next →</button></div>
     </section>
@@ -94,10 +94,10 @@
     </section>
   </main>
 
-  <footer><a class="brand" href="/">AutoMetric.</a><p>Built for better decisions. A university diploma demonstration.</p><a href="/static/image-credits.html">Image credits</a><a href="/docs">Explore the API ↗</a></footer>
-  <div id="toast" role="status" aria-live="polite" hidden></div>
-  <dialog id="auth-dialog"><button class="dialog-close icon-button" data-close="auth-dialog" aria-label="Close">×</button><p class="eyebrow">WELCOME TO AUTOMETRIC</p><h2>Make your next move.</h2><form id="auth-form" class="stack"><label id="register-name-label" hidden>Full name<input name="full_name" maxlength="100" autocomplete="name"></label><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required></label><button class="button" id="auth-submit">Sign in ↗</button><button type="button" class="text-button" id="auth-toggle">New here? Create an account</button><p class="muted" id="auth-note">Demo accounts and setup instructions are in the README.</p></form></dialog>
-  <dialog id="listing-dialog"><button class="dialog-close icon-button" data-close="listing-dialog" aria-label="Close">×</button><div id="listing-detail"></div></dialog>
+  <footer><a class="brand" href="/">ArmAutoX.</a><p>Built for better decisions. A university diploma demonstration.</p><a href="/static/image-credits.html">Image credits</a><a href="/docs">Explore the API ↗</a></footer>
+  <div id="toast" popover="manual" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+  <dialog id="auth-dialog" aria-labelledby="auth-heading"><button class="dialog-close icon-button" data-close="auth-dialog" aria-label="Close">×</button><p class="eyebrow">WELCOME TO ARMAUTOX</p><h2 id="auth-heading">Make your next move.</h2><form id="auth-form" class="stack"><label id="register-name-label" hidden>Full name<input name="full_name" maxlength="100" autocomplete="name"></label><label>Email<input name="email" type="email" autocomplete="username" required></label><label>Password<input name="password" type="password" minlength="12" maxlength="128" autocomplete="current-password" required></label><button class="button" id="auth-submit">Sign in ↗</button><button type="button" class="text-button" id="auth-toggle">New here? Create an account</button><p class="muted" id="auth-note">Demo accounts and setup instructions are in the README.</p></form></dialog>
+  <dialog id="listing-dialog" aria-labelledby="detail-heading"><button class="dialog-close icon-button" data-close="listing-dialog" aria-label="Close">×</button><div id="listing-detail"></div></dialog>
 
   <dialog id="publish-dialog" aria-labelledby="publish-heading">
     <button class="dialog-close icon-button" data-close="publish-dialog" aria-label="Close">×</button>
@@ -110,6 +110,7 @@
         <div class="field-row"><label>Fuel<select name="fuel_type"><option value="gasoline">Gasoline</option><option value="diesel">Diesel</option><option value="hybrid">Hybrid</option><option value="electric">Electric</option><option value="lpg">LPG</option></select></label><label>Transmission<select name="transmission"><option value="automatic">Automatic</option><option value="manual">Manual</option></select></label></div>
         <label>Condition<select name="condition"><option value="good">Good</option><option value="excellent">Excellent</option><option value="fair">Fair</option><option value="poor">Poor</option></select></label>
       </fieldset>
+      <div id="publish-inspection"></div>
       <label>Car photographs · optional<input id="publish-image" type="file" accept="image/jpeg,image/png,image/webp" multiple><span class="muted">Select up to 12 JPG, PNG, or WebP files · 5 MB each · first photo is the cover</span></label>
       <div id="publish-preview" class="upload-previews" aria-label="Selected photo previews" hidden></div>
       <label>Listing type<select name="listing_type" id="publish-type"><option value="sale">For sale</option><option value="rent">For rent · dealers</option></select></label>

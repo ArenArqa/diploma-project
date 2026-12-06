@@ -1,5 +1,9 @@
+import {mountInspection} from './inspection.js';
 import {api, account, references, on, esc, businessToday, notify, handleError} from './api.js';
 const form = document.querySelector('#publish-form');
+let inspection;
+function resetInspection(){inspection=mountInspection(document.querySelector('#publish-inspection'),[],{editable:true});}
+resetInspection();
 const fileInput = document.querySelector('#publish-image');
 const preview = document.querySelector('#publish-preview');
 let previewUrls = [], carId = null, uploadedFiles = [];
@@ -35,7 +39,7 @@ on('#publish-open', 'click', () => {
 });
 document.addEventListener('sessionchange', () => {
   document.querySelector('#publish-dialog').close();
-  form.reset(); carId = null; uploadedFiles = [];
+  form.reset(); resetInspection(); carId = null; uploadedFiles = [];
   document.querySelector('#vehicle-fields').disabled = false;
   document.querySelector('#publish-status').textContent = '';
   clearPreviews();
@@ -54,6 +58,7 @@ on(form, 'submit', async e => {
         model_id: values.model_id, vin: values.vin, year: Number(values.year),
         mileage_km: Number(values.mileage_km), fuel_type: values.fuel_type,
         transmission: values.transmission, condition: values.condition,
+        damage_reports: inspection.getReports(),
       }});
       carId = car.id;
       document.querySelector('#vehicle-fields').disabled = true;
@@ -64,11 +69,12 @@ on(form, 'submit', async e => {
       await api(`/cars/${carId}/images`, {method:'POST', body:data});
       uploadedFiles = files;
     }
+    await api(`/cars/${carId}`,{method:'PATCH',body:{damage_reports:inspection.getReports()}});
     status.textContent = 'Publishing listing…';
     await api('/listings', {method:'POST', body:{car_id:carId, listing_type:values.listing_type,
       title:values.title, description:values.description, city:values.city, price_amd:values.price_amd}});
     document.querySelector('#publish-dialog').close();
-    form.reset(); carId = null; uploadedFiles = [];
+    form.reset(); resetInspection(); carId = null; uploadedFiles = [];
     document.querySelector('#vehicle-fields').disabled = false; status.textContent = '';
     clearPreviews();
     notify('Your listing is published.'); document.dispatchEvent(new Event('listingpublished'));

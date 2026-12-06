@@ -1,6 +1,6 @@
 Aren's diplom work
 
-# AutoMetric — Smart Car Marketplace & Rental Platform
+# ArmAutoX — Smart Car Marketplace & Rental Platform
 
 A fourth-year Python diploma project for Armenia: sale and rental listings, explainable valuation, dynamic daily pricing, and PostgreSQL-enforced booking safety. Prices are in **AMD**, distances in kilometers, and business dates use **Asia/Yerevan**.
 
@@ -299,3 +299,13 @@ Without these test URLs, infrastructure tests are explicitly skipped. The suite 
 - [Thesis defense walkthrough](docs/defense_demo.md)
 
 FastAPI serves the minimal Vanilla JS interface. Tailwind CDN and Google Fonts are optional visual enhancements; local CSS preserves the interface when those networks are unavailable. The application uses no external market data or payment service; its card gateway is a local simulation.
+
+### Vehicle condition maps
+
+Each listing includes an offline SVG body map. Sellers and admins can add, edit, or remove up to 30 inspection markers from the listing detail; publishing includes the same editor. Select a marker to edit its zone, severity, and note, then save the inspection report. Coordinates are percentages of the diagram, with the vehicle front facing up. An empty report means no damage was reported, not a certified clean vehicle.
+
+`cars.damage_reports` is a non-null JSONB array introduced in migration `0009_car_inspections`. Car creation and PATCH accept `damage_reports`; public listing responses expose the reports. Notes are limited to 300 characters; coordinates must be finite and between 0 and 100, and marker IDs must be unique. Only owners/admins may save reports. Inspection-only updates are permitted during existing rentals so new wear can be disclosed.
+
+Sale valuation accepts the same optional reports. The strongest severity per zone contributes a small deduction: minor 0.5%, moderate 2%, repaired 0.25%, capped at 8% overall, in addition to the existing general-condition factor. The valuation UI shows this multiplier. “Estimate value with this inspection” transfers a sale car’s details into the calculator. These are illustrative parameters, not measured repair costs or accident assessments.
+
+Fresh demo cars receive deterministic illustrative reports on about 40% of listings. To populate existing known demo cars after migrating, run `docker compose run --rm --no-deps api python -m scripts.seed_inspections`. This additive demo command preserves existing nonempty reports and never touches custom listings. Running it again can restore sample reports deliberately cleared on a demo car. Reports are explicitly disclosed as synthetic and do not describe the photographed vehicles.

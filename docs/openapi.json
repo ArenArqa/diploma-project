@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Smart Car Marketplace & Rental Platform",
+    "title": "ArmAutoX \u00b7 Smart Car Marketplace & Rental Platform",
     "description": "AMD marketplace with explainable synthetic valuation and overlap-safe rentals.",
     "version": "0.1.0"
   },
@@ -4550,6 +4550,14 @@
           "condition": {
             "$ref": "#/components/schemas/Condition"
           },
+          "damage_reports": {
+            "items": {
+              "$ref": "#/components/schemas/DamageReport"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Damage Reports"
+          },
           "color": {
             "anyOf": [
               {
@@ -4647,6 +4655,14 @@
               }
             ],
             "title": "Body Type"
+          },
+          "damage_reports": {
+            "items": {
+              "$ref": "#/components/schemas/DamageReport"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Damage Reports"
           },
           "image_url": {
             "anyOf": [
@@ -4777,6 +4793,14 @@
             ],
             "title": "Body Type"
           },
+          "damage_reports": {
+            "items": {
+              "$ref": "#/components/schemas/DamageReport"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Damage Reports"
+          },
           "image_url": {
             "anyOf": [
               {
@@ -4813,6 +4837,21 @@
       },
       "CarUpdate": {
         "properties": {
+          "damage_reports": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DamageReport"
+                },
+                "type": "array",
+                "maxItems": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Damage Reports"
+          },
           "mileage_km": {
             "anyOf": [
               {
@@ -4971,6 +5010,83 @@
           "daily_price_amd"
         ],
         "title": "DailyPrice"
+      },
+      "DamageReport": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "title": "Id"
+          },
+          "zone": {
+            "type": "string",
+            "enum": [
+              "front_bumper",
+              "hood",
+              "roof",
+              "trunk",
+              "rear_bumper",
+              "left_front_door",
+              "right_front_door",
+              "left_rear_door",
+              "right_rear_door",
+              "left_front_fender",
+              "right_front_fender",
+              "left_rear_fender",
+              "right_rear_fender",
+              "left_mirror",
+              "right_mirror"
+            ],
+            "title": "Zone"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "minor",
+              "moderate",
+              "repaired"
+            ],
+            "title": "Severity"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Note"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "zone",
+          "label",
+          "x",
+          "y",
+          "severity",
+          "note"
+        ],
+        "title": "DamageReport"
       },
       "DateInterval": {
         "properties": {
@@ -6633,6 +6749,14 @@
       },
       "SaleValuationRequest": {
         "properties": {
+          "damage_reports": {
+            "items": {
+              "$ref": "#/components/schemas/DamageReport"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "title": "Damage Reports"
+          },
           "model_id": {
             "type": "string",
             "format": "uuid",
@@ -6755,6 +6879,10 @@
             "type": "string",
             "title": "Condition Multiplier"
           },
+          "damage_multiplier": {
+            "type": "string",
+            "title": "Damage Multiplier"
+          },
           "market_multiplier": {
             "type": "string",
             "title": "Market Multiplier"
@@ -6771,6 +6899,7 @@
           "age_multiplier",
           "mileage_multiplier",
           "condition_multiplier",
+          "damage_multiplier",
           "market_multiplier",
           "uncertainty_fraction"
         ],

@@ -17,6 +17,7 @@ def estimate_sale(
     sample_count=0,
     residual_log_mad=Decimal(0),
     usable_statistics=False,
+    damage_reports=(),
 ) -> dict:
     factors = sale_factors(year, mileage_km, condition, current_year)
     usable = usable_statistics and sample_count >= 5
@@ -26,7 +27,13 @@ def estimate_sale(
         if usable
         else Decimal(".35")
     )
-    raw = baseline * factors.age * factors.mileage * factors.condition * market
+    # One penalty per body zone, capped at 8%; repeated pins cannot amplify a zone.
+    penalties = {"minor": Decimal(".005"), "moderate": Decimal(".02"), "repaired": Decimal(".0025")}
+    zones = {}
+    for report in damage_reports:
+        zones[report["zone"]] = max(zones.get(report["zone"], Decimal(0)), penalties[report["severity"]])
+    damage = Decimal(1) - min(Decimal(".08"), sum(zones.values(), Decimal(0)))
+    raw = baseline * factors.age * factors.mileage * factors.condition * market * damage
     return {
         "min_price": money(raw * (1 - uncertainty)),
         "recommended_price": money(raw),
@@ -38,6 +45,7 @@ def estimate_sale(
             "mileage_multiplier": factors.mileage,
             "condition_multiplier": factors.condition,
             "market_multiplier": market,
+            "damage_multiplier": damage,
             "uncertainty_fraction": uncertainty,
         },
     }

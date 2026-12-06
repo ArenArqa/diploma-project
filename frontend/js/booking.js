@@ -1,9 +1,10 @@
+import {resultSkeleton} from './motion.js';
 import {api,account,on,esc,amd,businessToday,addDays,notify,handleError} from './api.js';
 const select = document.querySelector('#rental-listing'), start = document.querySelector('#rental-start'), end = document.querySelector('#rental-end');
 const today = businessToday(), latest = addDays(today,365); start.min=end.min=today; start.max=end.max=latest;
 start.value=end.value=addDays(today,1);
-let month = new Date(`${today.slice(0,7)}-01T12:00:00Z`), blocked=[], choosingEnd=false, quote=null;
-function clearQuote() { quote=null; document.querySelector('#quote-result').innerHTML='<span class="large-symbol">↗</span><h3>Your journey, priced clearly.</h3><p class="muted">Choose your dates, then request a quote. Availability is checked again when you book.</p>'; }
+let month = new Date(`${today.slice(0,7)}-01T12:00:00Z`), blocked=[], choosingEnd=false, quote=null, quoteVersion=0;
+function clearQuote() { quoteVersion++; quote=null; document.querySelector('#quote-result').setAttribute('aria-busy','false'); document.querySelector('#quote-form button[type=submit]').disabled=false; document.querySelector('#quote-result').innerHTML='<span class="large-symbol">↗</span><h3>Your journey, priced clearly.</h3><p class="muted">Choose your dates, then request a quote. Availability is checked again when you book.</p>'; }
 function renderCalendar() {
   document.querySelector('#calendar-month').textContent = month.toLocaleDateString('en-US',{month:'long',year:'numeric',timeZone:'UTC'});
   const first = (month.getUTCDay()+6)%7, count = new Date(Date.UTC(month.getUTCFullYear(),month.getUTCMonth()+1,0)).getUTCDate();
@@ -28,8 +29,19 @@ for(const input of [start,end]) on(input,'change',()=>{clearQuote();renderCalend
 document.addEventListener('selectrental',e=>rentalsReady.then(async()=>{select.value=e.detail;clearQuote();await refreshCalendar();}).catch(handleError));
 on('#quote-form','submit',async e=>{
   e.preventDefault();if(!account){document.querySelector('#auth-dialog').showModal();return;}
-  try {quote=await api('/rental-quotes',{method:'POST',body:Object.fromEntries(new FormData(e.target))});}
-  catch(error){if(error.status===409)await refreshCalendar();throw error;}
+  const version=++quoteVersion, host=document.querySelector('#quote-result'), button=e.target.querySelector('button[type=submit]');
+  const previous=[...host.childNodes], payload=Object.fromEntries(new FormData(e.target));
+  button.disabled=true; host.setAttribute('aria-busy','true'); host.innerHTML=resultSkeleton('Calculating your journey…');
+  try {
+    const result=await api('/rental-quotes',{method:'POST',body:payload});
+    if(version!==quoteVersion)return;
+    quote=result;
+  } catch(error){
+    if(version!==quoteVersion)return;
+    host.replaceChildren(...previous);
+    if(error.status===409)await refreshCalendar();throw error;
+  } finally {if(version===quoteVersion){button.disabled=false;host.setAttribute('aria-busy','false');}}
+
   document.querySelector('#quote-result').innerHTML=`<p class="eyebrow">YOUR RENTAL QUOTE · ${quote.days} DAYS</p><div class="result-price">${amd(quote.total_price_amd)}</div><p class="muted">Average ${amd(quote.effective_daily_rate_amd)} / day · Base ${amd(quote.base_daily_rate_amd)} / day</p><div class="factor-list"><span>Demand adjustment</span><strong>× ${Number(quote.demand_multiplier).toFixed(3)}</strong><span>Quote valid until</span><strong>${new Date(quote.expires_at).toLocaleTimeString()}</strong></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Season</th><th>Duration</th><th>AMD</th></tr></thead><tbody>${quote.daily_breakdown.map(d=>`<tr><td>${d.date}</td><td>×${d.season_multiplier}</td><td>×${d.duration_multiplier}</td><td>${amd(d.daily_price_amd)}</td></tr>`).join('')}</tbody></table></div><button id="confirm-booking" class="button">Proceed to Checkout & Book ↗</button><p class="muted">Choose card or cash at checkout. A quote does not hold dates. Statistics: ${esc(quote.snapshot_status)}.</p>`;
   on('#confirm-booking','click',async()=>{if(!quote)return;const listing=await api(`/listings/${quote.listing_id}`);document.dispatchEvent(new CustomEvent('checkoutrequest',{detail:{listing,quote}}));});
 });

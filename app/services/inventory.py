@@ -28,6 +28,7 @@ def car_read(car, private=False):
             "image_url",
             "photo_set_id",
             "body_type",
+            "damage_reports",
         ]
     }
     values.update(brand=car.model.brand, model=car.model)
@@ -75,7 +76,7 @@ async def update_car(session, actor, car_id, data):
     async with transaction(session):
         car = await get_car(session, car_id, lock=True)
         require_owner(car, actor)
-        if await has_unfinished(session, car.id):
+        if data.model_fields_set != {"damage_reports"} and await has_unfinished(session, car.id):
             raise DomainError(
                 409, "car_reserved", "Specifications cannot change until existing rentals finish."
             )

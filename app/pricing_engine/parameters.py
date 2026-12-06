@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-SALE_VERSION = "sale-v1"
+SALE_VERSION = "sale-v2-inspection"
 RENTAL_VERSION = "rent-v1"
 CONDITION = {
     "poor": Decimal(".80"),

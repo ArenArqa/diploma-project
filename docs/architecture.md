@@ -1,6 +1,6 @@
 # Implementation architecture
 
-AutoMetric is a modular monolith for an Armenian university diploma demonstration. FastAPI, Pydantic v2, SQLAlchemy 2 async, PostgreSQL, Redis, Celery, and NumPy implement the agreed architecture. HTML/Vanilla JS is served by the API; monetary values use AMD and business dates use Asia/Yerevan. All valuation data is synthetic.
+ArmAutoX is a modular monolith for an Armenian university diploma demonstration. FastAPI, Pydantic v2, SQLAlchemy 2 async, PostgreSQL, Redis, Celery, and NumPy implement the agreed architecture. HTML/Vanilla JS is served by the API; monetary values use AMD and business dates use Asia/Yerevan. All valuation data is synthetic.
 
 ## Components and data flow
 
